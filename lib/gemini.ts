@@ -17,8 +17,11 @@ export const hasPrice = () => Object.hasOwn(PRICES, model());
 /** El único de los baratos que transcribió bien los sonidos en las pruebas. */
 const PHONETIC_MODEL = "gemini-3.5-flash-lite";
 
-const MAX_OUTPUT = 1500;
-const HISTORY = 12;
+/** El turno más largo medido usó menos de la mitad; un JSON cortado no sirve, por eso el margen. */
+const MAX_OUTPUT = 600;
+const HISTORY = 10;
+/** Plática y corrección salen de la misma llamada, así que comparten temperatura. */
+const chatTemperature = () => Number(process.env.CHAT_TEMPERATURE) || 0.7;
 
 function cost(name: string, u: GenerateContentResponseUsageMetadata | undefined) {
   const p = PRICES[name];
@@ -54,6 +57,8 @@ export async function transcribeSounds(wav: string): Promise<{ ipa: string; usd:
 
 export type RawReply = {
   heard: string;
+  /** Palabras exactas que está corrigiendo; el servidor comprueba que sí se dijeron. */
+  quote: string;
   say: Segment[];
   practice: { phrase: string; ipa: string; hint: string } | null;
   tip: string | null;
@@ -76,6 +81,7 @@ export async function askKai(m: Memory, input: Part[]): Promise<{ reply: RawRepl
     contents: [...history, { role: "user", parts: input }],
     config: {
       systemInstruction: buildSystemPrompt(m),
+      temperature: chatTemperature(),
       maxOutputTokens: MAX_OUTPUT,
       responseMimeType: "application/json",
       responseJsonSchema: REPLY_SCHEMA,
@@ -95,7 +101,7 @@ export async function askKai(m: Memory, input: Part[]): Promise<{ reply: RawRepl
   return { reply, usd: cost(model(), res.usageMetadata) };
 }
 
-export type Grade = { heard: string; ok: boolean; better: string; why: string };
+export type Grade = { heard: string; quote: string; ok: boolean; better: string; why: string };
 
 export async function gradeAnswer(level: string, task: { ask: string; need: string }, wav: string): Promise<{ grade: Grade | null; usd: number }> {
   const res = await getClient().models.generateContent({
@@ -103,13 +109,14 @@ export async function gradeAnswer(level: string, task: { ask: string; need: stri
     contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: wav } }] }],
     config: {
       systemInstruction: examPrompt(level, task.ask, task.need),
-      temperature: 0,
+      temperature: 0.1,
       maxOutputTokens: 400,
       responseMimeType: "application/json",
       responseJsonSchema: EXAM_SCHEMA,
       thinkingConfig: { thinkingLevel: "MINIMAL" as ThinkingLevel },
     },
   });
+  if (process.env.LOG_USAGE) console.log("[grade]", JSON.stringify(res.usageMetadata));
   let grade: Grade | null = null;
   try {
     grade = JSON.parse(res.text ?? "") as Grade;

@@ -1,11 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { GoogleAuth } from "google-auth-library";
 import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
-import { DATA_DIR } from "@/lib/db";
 import { reserveVoice } from "@/lib/store";
 import { VOICES } from "@/lib/tutor";
+import { readClip, saveClip } from "@/lib/voice-cache";
 import { currentUser, unauthorized } from "@/lib/user";
 
 const auth = new GoogleAuth({ scopes: "https://www.googleapis.com/auth/cloud-platform" });
@@ -25,7 +23,6 @@ export async function POST(req: Request) {
 
   const user = await currentUser(req);
   if (!user) return unauthorized();
-  const dir = path.join(DATA_DIR, "voice", user.key);
 
   const raw = await readLimited(req, SMALL);
   if (!raw) return tooLarge();
@@ -36,8 +33,8 @@ export async function POST(req: Request) {
   const rate = Math.min(1.2, Math.max(0.6, Number(q.rate) || 1));
   if (!text || text.length > 600 || !Object.hasOwn(VOICES, voice)) return new Response(null, { status: 400 });
 
-  const file = path.join(dir, `${createHash("sha256").update([lang, voice, rate, text].join("|")).digest("hex").slice(0, 32)}.mp3`);
-  const cached = await readFile(file).catch(() => null);
+  const clip = `${createHash("sha256").update([lang, voice, rate, text].join("|")).digest("hex").slice(0, 32)}.mp3`;
+  const cached = await readClip(user.key, clip);
   if (cached) return mp3(cached);
 
   // Se aparta la cuota antes de llamar, para no rebasarla con peticiones simultáneas.
@@ -62,8 +59,8 @@ export async function POST(req: Request) {
     });
     if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 300)}`);
     const audio = Buffer.from(((await res.json()) as { audioContent: string }).audioContent, "base64");
-    await mkdir(dir, { recursive: true });
-    await writeFile(file, audio);
+    // Si no se pudo guardar, el audio ya pagado se entrega igual.
+    await saveClip(user.key, clip, audio).catch((err) => console.error("[voz: caché]", err));
     return mp3(audio);
   } catch (err) {
     console.error("[/api/voice]", err);

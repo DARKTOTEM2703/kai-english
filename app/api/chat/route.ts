@@ -1,9 +1,10 @@
 import type { Part } from "@google/genai";
-import { askKai, gradeAnswer, hasPrice, model, transcribeSounds } from "@/lib/gemini";
+import { askKai, gradeAnswer, hasPrice, model, transcribeSounds, type RawReply } from "@/lib/gemini";
 import { compare, type Verdict } from "@/lib/phonetics";
 import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
 import { exclusive } from "@/lib/db";
 import { addXp, charge, dueCards, load, guestsOver, inDays, publicState, save, schedule, spending, today, type Memory } from "@/lib/store";
+import { said } from "@/lib/quote";
 import { EXAM, newExam, road, setLevel, taskOf } from "@/lib/levels";
 import { currentUser, unauthorized } from "@/lib/user";
 import { LESSONS, MAX_SECONDS, PASS_SCORE, TOPICS, XP, type Practice, type Reply, type Segment, type Session } from "@/lib/tutor";
@@ -193,6 +194,11 @@ export async function POST(req: Request) {
         const g = result.grade;
         if (!g) return abort("Se me fue la onda. ¿Me lo repites?");
         if (!g.heard.trim()) return repeat();
+        // No se reprueba por algo que no dijo.
+        if (!g.ok && !said(g.heard, g.quote)) {
+          console.warn("[cita] examen sin prueba");
+          return repeat();
+        }
         ok = g.ok;
         m.turns.push({ role: "user", text: g.heard.trim() });
         lead = ok ? [es(pick(["¡Bien!", "Eso es.", "Muy bien."]))] : [es(`${g.why} Podrías decir:`), en(g.better)];
@@ -275,14 +281,30 @@ export async function POST(req: Request) {
     }
     m.session.exchanges++;
 
-    let result;
+    /** Una corrección vale solo si cita lo que de verdad dijo; en una lección también puede enseñar algo nuevo. */
+    const grounded = (r: RawReply) => {
+      if (!r.practice && !r.tip) return true;
+      const words = heard || r.heard;
+      if (r.practice && target && said(r.practice.phrase, target.phrase)) return true;
+      // Si ya dijo bien la frase no hay nada que repetir; con una o dos palabras puede estar pidiendo cómo se pronuncia.
+      if (r.practice && r.practice.phrase.split(/\s+/).length > 3 && said(words, r.practice.phrase)) return false;
+      return said(words, r.quote) || (m.session?.kind === "lesson" && !r.quote.trim());
+    };
+
+    let r: RawReply | null;
     try {
-      result = await askKai(m, parts);
+      const first = await askKai(m, parts);
+      await charge(user, m, first.usd);
+      r = first.reply;
+      if (r && input.type !== "start" && !passed && !grounded(r)) {
+        console.warn("[cita] corrección sin prueba");
+        const again = await askKai(m, [...parts, { text: "(Nothing to correct in this turn. Just answer what they said and keep the conversation going; quote empty, practice and tip null.)" }]);
+        await charge(user, m, again.usd);
+        r = again.reply && { ...again.reply, practice: null, tip: null, weak: null };
+      }
     } catch (err) {
       return offline(err);
     }
-    await charge(user, m, result.usd);
-    const r = result.reply;
     if (!r) return abort("Se me fue la onda. ¿Me lo repites?");
 
     const spoke = !passed && (input.type === "audio" || input.type === "text");
