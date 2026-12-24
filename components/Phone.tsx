@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isInstalled, isIOS } from "@/lib/device";
 import type { AppState } from "@/lib/tutor";
 
 type InstallEvent = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -25,8 +26,8 @@ export default function Phone({ app, onState }: { app: AppState; onState: (s: Ap
     const update = () =>
       setEnv({
         push: "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
-        ios: /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1),
-        installed: matchMedia("(display-mode: standalone)").matches,
+        ios: isIOS(),
+        installed: isInstalled(),
         canInstall: Boolean(installEvent),
       });
     update();

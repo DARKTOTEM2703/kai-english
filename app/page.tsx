@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import Account from "@/components/Account";
 import Face from "@/components/Face";
 import Home from "@/components/Home";
 import Icon from "@/components/Icon";
@@ -8,7 +9,7 @@ import Login from "@/components/Login";
 import Settings from "@/components/Settings";
 import { Mic } from "@/lib/recorder";
 import { LESSONS, LEVEL_NAME, LEVELS, TOPICS, type AppState, type Level, type Reply, type Session } from "@/lib/tutor";
-import { primeVoice, speak, stopVoice, type Line } from "@/lib/voice";
+import { primeVoice, setNameSound, speak, stopVoice, type Line } from "@/lib/voice";
 
 type Status = "idle" | "listening" | "thinking" | "speaking";
 
@@ -21,8 +22,6 @@ const LABEL: Record<Status, string> = {
 const TAP_MS = 350;
 const pill = "min-h-10 rounded-full border-2 border-line bg-card px-4 text-sm font-bold transition hover:border-kai active:scale-95";
 
-const usd = (n: number) => `$${n.toFixed(n < 0.1 ? 3 : 2)}`;
-
 export default function Page() {
   const [app, setApp] = useState<AppState | null>(null);
   const [signIn, setSignIn] = useState<{ clientId: string | null } | null>(null);
@@ -32,11 +31,13 @@ export default function Page() {
   const [notice, setNotice] = useState<string | null>(null);
   const [flow, setFlow] = useState(true);
   const [clip, setClip] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
 
   // Los eventos de audio llegan fuera del render: el estado vigente vive en refs.
   const statusRef = useRef<Status>("idle");
   const flowRef = useRef(true);
   const cloudRef = useRef(false);
+  const build = useRef<string | null>(null);
   const mic = useRef<Mic>(null);
   const orb = useRef<HTMLButtonElement>(null);
   const auto = useRef(false);
@@ -49,6 +50,14 @@ export default function Page() {
     if (s !== "listening") orb.current?.style.setProperty("--lvl", "0");
   };
 
+  function take(state: AppState) {
+    build.current ??= state.build;
+    setStale(state.build !== build.current);
+    cloudRef.current = state.cloudVoice;
+    setNameSound(state.nick, state.nickSay);
+    setApp(state);
+  }
+
   async function refresh(init?: RequestInit) {
     try {
       const res = await fetch("/api/state", init);
@@ -56,8 +65,7 @@ export default function Page() {
       if (!res.ok) throw new Error();
       setSignIn(null);
       const state = (await res.json()) as AppState;
-      cloudRef.current = state.cloudVoice;
-      setApp(state);
+      take(state);
     } catch {
       setNotice("No pude abrir la memoria de Kai. Revisa tu conexión y recarga la página.");
     }
@@ -95,8 +103,7 @@ export default function Page() {
       if (id !== run.current) return;
       if (!res.ok) throw new Error(data.error);
       const { state, ...rest } = data as Reply;
-      cloudRef.current = state.cloudVoice;
-      setApp(state);
+      take(state);
       setLast(rest);
       say(linesOf(state), state.level, !rest.lessonDone);
     } catch (err) {
@@ -179,9 +186,8 @@ export default function Page() {
     void send({ type: "start", session });
   }
 
-  function patch({ nick, ...rest }: { level?: Level; goal?: number; nick?: string }) {
-    const change = nick === undefined ? rest : { ...rest, nick };
-    setApp((a) => a && { ...a, ...rest });
+  function patch(change: { level?: Level; goal?: number }) {
+    setApp((a) => a && { ...a, ...change });
     void refresh({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
   }
   const changeLevel = (level: Level) => patch({ level });
@@ -235,12 +241,25 @@ export default function Page() {
   useEffect(() => { if (active) orb.current?.focus(); }, [active]);
   useEffect(() => () => { if (clip) URL.revokeObjectURL(clip); }, [clip]);
 
+  // La app instalada puede quedar abierta días: al volver a ella se pone al día, nunca a media plática.
+  const onVisible = useEffectEvent(() => {
+    if (document.visibilityState === "visible" && !active && app) void refresh();
+  });
+  useEffect(() => {
+    const update = () => onVisible();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  useEffect(() => {
+    if (stale && !active) location.reload();
+  }, [stale, active]);
+
   if (signIn) return <Login clientId={signIn.clientId} onDone={() => void refresh()} />;
   if (!app) {
     return <main className="grid min-h-dvh place-items-center p-6 text-center text-muted">{notice ?? "Despertando a Kai…"}</main>;
   }
 
-  const { usage, practice, session } = app;
+  const { practice, session } = app;
   const kai = last ? app.turns.findLast((t) => t.role === "assistant") : undefined;
   const beforeKai = app.turns.at(-2);
   const heard = last && beforeKai?.role === "user" ? beforeKai.text : null;
@@ -267,6 +286,7 @@ export default function Page() {
                 className="min-h-10 min-w-0 rounded-full border-2 border-line bg-card px-3 text-sm font-bold">
                 {LEVELS.map((l) => <option key={l} value={l}>{l} · {LEVEL_NAME[l]}</option>)}
               </select>
+              <Account app={app} />
             </div>
           </>
         )}
@@ -275,8 +295,8 @@ export default function Page() {
       <main className="flex flex-1 flex-col gap-6">
         {!active && (
           <>
-            <Home app={app} onStart={start} onLevel={changeLevel} onState={setApp} />
-            <Settings app={app} onGoal={(goal) => patch({ goal })} onNick={(nick) => patch({ nick })} onForget={() => void refresh({ method: "DELETE" })} />
+            <Home app={app} onStart={start} onLevel={changeLevel} onState={take} />
+            <Settings app={app} onGoal={(goal) => patch({ goal })} onState={take} onForget={() => void refresh({ method: "DELETE" })} />
           </>
         )}
 
@@ -415,13 +435,6 @@ export default function Page() {
         {!active && notice && <p role="alert" className="rounded-2xl bg-sun px-4 py-3 text-center font-semibold">{notice}</p>}
       </main>
 
-      <footer className="text-sm text-muted">
-        <label className="mx-auto flex max-w-xl flex-wrap items-center justify-center gap-x-3">
-          <span>Hoy {usd(usage.dayUsd)} de {usd(usage.dayLimit)} USD</span>
-          <meter className="h-3 w-28" min={0} max={usage.dayLimit || 1} high={(usage.dayLimit || 1) * 0.8} value={usage.dayUsd} />
-          <span>quedan ~{usage.turnsLeft} turnos · mes {usd(usage.monthUsd)} de {usd(usage.monthLimit)}</span>
-        </label>
-      </footer>
     </div>
   );
 }

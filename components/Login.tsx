@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { isIOS, isInstalled } from "@/lib/device";
 import Face from "./Face";
 
 type Gsi = {
-  initialize(o: { client_id: string; callback: (r: { credential: string }) => void }): void;
+  initialize(o: { client_id: string; callback?: (r: { credential: string }) => void; ux_mode?: "redirect"; login_uri?: string }): void;
   renderButton(el: HTMLElement, o: Record<string, unknown>): void;
 };
 
@@ -24,13 +25,24 @@ export default function Login({ clientId, onDone }: { clientId: string | null; o
   });
 
   useEffect(() => {
+    const result = new URLSearchParams(location.search).get("login");
+    if (!result) return;
+    history.replaceState(null, "", "/");
+    setError(result === "blocked" ? "Esta cuenta no está en la lista. Pide que te agreguen." : "Google no pudo confirmar tu cuenta. Intenta de nuevo.");
+  }, []);
+
+  useEffect(() => {
     if (!clientId) return;
     const script = document.createElement("script");
     script.src = "https://accounts.google.com/gsi/client";
     script.async = true;
     script.onload = () => {
       const gsi = (window as unknown as { google: { accounts: { id: Gsi } } }).google.accounts.id;
-      gsi.initialize({ client_id: clientId, callback: (r) => void enter(r.credential) });
+      gsi.initialize(
+        isIOS() && isInstalled()
+          ? { client_id: clientId, ux_mode: "redirect", login_uri: `${location.origin}/api/session/google` }
+          : { client_id: clientId, callback: (r) => void enter(r.credential) },
+      );
       if (slot.current) gsi.renderButton(slot.current, { theme: "filled_blue", size: "large", shape: "pill", text: "continue_with", locale: "es-419", width: 280 });
     };
     script.onerror = () => setError("No se pudo cargar el login de Google. Revisa tu conexión o tu bloqueador de anuncios.");

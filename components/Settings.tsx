@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { GOALS, VOICES, type AppState } from "@/lib/tutor";
-import { saveKai, savedKai, savedSpeed, savedVoice, saveSpeed, saveVoice, speak, SPEEDS, voicesFor } from "@/lib/voice";
+import { useEffect, useRef, useState } from "react";
+import { GOALS, MALE_VOICES, VOICES, type AppState } from "@/lib/tutor";
+import Phone from "./Phone";
+import Profile from "./Profile";
+import { primeVoice, saveKai, savedKai, savedSpeed, savedVoice, saveSpeed, saveVoice, speak, SPEEDS, voicesFor } from "@/lib/voice";
 
 const field = "min-h-11 w-full rounded-xl border border-muted bg-card px-3 font-semibold";
 
@@ -9,9 +11,18 @@ const SAMPLE = {
   es: "Hola, soy Kai. ¿Qué cuentas hoy?",
 };
 
-export default function Settings({ app, onGoal, onNick, onForget }: { app: AppState; onGoal: (goal: number) => void; onNick: (nick: string) => void; onForget: () => void }) {
+export default function Settings({ app, onGoal, onState, onForget }: { app: AppState; onGoal: (goal: number) => void; onState: (s: AppState) => void; onForget: () => void }) {
   const [, refresh] = useState(0);
   const [ready, setReady] = useState(false);
+  const box = useRef<HTMLDialogElement>(null);
+
+  // Safari aún no entiende closedby: ahí se cierra a mano al tocar fuera.
+  function closeOutside(e: React.MouseEvent<HTMLDialogElement>) {
+    if ("closedBy" in HTMLDialogElement.prototype || e.target !== e.currentTarget) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const inside = r.top <= e.clientY && e.clientY <= r.bottom && r.left <= e.clientX && e.clientX <= r.right;
+    if (!inside) e.currentTarget.close();
+  }
 
   useEffect(() => {
     // Las voces cargan de forma asíncrona.
@@ -22,27 +33,15 @@ export default function Settings({ app, onGoal, onNick, onForget }: { app: AppSt
   }, []);
 
   return (
-    <details className="rounded-3xl border-2 border-line bg-card px-5 py-3">
-      <summary className="py-1 font-bold">Ajustes, voz y memoria</summary>
-      <div className="flex flex-col gap-5 py-3">
-        {app.email && (
-          <p className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span>Entraste como <strong>{app.email}</strong></span>
-            <button type="button" className="min-h-10 rounded-full border-2 border-line px-4 font-bold"
-              onClick={() => void fetch("/api/session", { method: "DELETE" }).then(() => location.reload())}>
-              Cerrar sesión
-            </button>
-          </p>
-        )}
-        <form className="flex flex-col gap-1 text-sm font-bold"
-          onSubmit={(e) => { e.preventDefault(); onNick(String(new FormData(e.currentTarget).get("nick") ?? "")); }}>
-          <label htmlFor="nick">¿Cómo quieres que te diga?</label>
-          <div className="flex gap-2">
-            <input key={app.name} id="nick" name="nick" defaultValue={app.name ?? ""} maxLength={24} autoComplete="nickname"
-              pattern="[\p{L}\p{M}\p{N} ._'’\-]*" title="Usa solo letras, números, espacios, puntos o guiones" className={field} />
-            <button className="min-h-11 shrink-0 rounded-full bg-kai px-5 text-white">Guardar</button>
-          </div>
-        </form>
+    <dialog ref={box} id="ajustes" closedby="any" aria-labelledby="ajustes-titulo" onClick={closeOutside}
+      className="settings w-full max-w-lg overflow-y-auto border-line bg-card text-inherit sm:rounded-3xl sm:border-2">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b-2 border-line bg-card px-5 py-3">
+        <h2 id="ajustes-titulo" className="text-xl font-black">Perfil y ajustes</h2>
+        <button type="button" onClick={() => box.current?.close()} className="min-h-11 rounded-full border-2 border-line px-4 font-bold">Cerrar</button>
+      </div>
+      <div className="flex flex-col gap-6 p-5">
+        <Profile app={app} onState={onState} />
+        <Phone app={app} onState={onState} />
         <label className="flex flex-col gap-1 text-sm font-bold">
           Meta diaria
           <select value={app.goal} className={field} onChange={(e) => onGoal(Number(e.target.value))}>
@@ -55,10 +54,15 @@ export default function Settings({ app, onGoal, onNick, onForget }: { app: AppSt
             <select value={savedKai()} className={field}
               onChange={(e) => {
                 saveKai(e.target.value);
+                primeVoice();
                 refresh((n) => n + 1);
                 speak([{ lang: "es", text: SAMPLE.es }, { lang: "en", text: SAMPLE.en }], app.level, true, () => {});
               }}>
-              {Object.entries(VOICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              {[true, false].map((male) => (
+                <optgroup key={String(male)} label={male ? "Voces masculinas" : "Voces femeninas"}>
+                  {Object.entries(VOICES).filter(([id]) => MALE_VOICES.includes(id) === male).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </optgroup>
+              ))}
             </select>
           </label>
         )}
@@ -112,6 +116,6 @@ export default function Settings({ app, onGoal, onNick, onForget }: { app: AppSt
           </button>
         </div>
       </div>
-    </details>
+    </dialog>
   );
 }

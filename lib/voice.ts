@@ -11,13 +11,17 @@ const supported = () => typeof window !== "undefined" && "speechSynthesis" in wi
 let turn = 0;
 let queue: SpeechSynthesisUtterance[] = []; // Mantiene la referencia: Chrome pierde "end" si se libera.
 let primed = false;
+const SILENCE = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
 let player: HTMLAudioElement | undefined;
 
 /** iOS solo permite audio posterior si la primera voz sale de un gesto del usuario. */
 export function primeVoice() {
   if (primed || !supported()) return;
   primed = true;
+  // El mismo reproductor debe sonar una vez dentro del toque; si no, iOS bloquea la voz HD.
   player ??= new Audio();
+  player.src = SILENCE;
+  player.play().catch(() => {});
   speechSynthesis.speak(new SpeechSynthesisUtterance(""));
 }
 
@@ -67,9 +71,18 @@ function pick(lang: Lang) {
   return list.find((v) => v.name === savedVoice(lang)) ?? list[0];
 }
 
+let respell: ((text: string) => string) | null = null;
+/** La voz lee el nombre como suena ("Yafet") aunque en pantalla se escriba bien ("Jafeth"). */
+export function setNameSound(name: string | null, say: string | null) {
+  if (!name || !say) return void (respell = null);
+  const word = new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu");
+  respell = (text) => text.replace(word, () => say);
+}
+
 /** Habla con la voz HD y, si no está disponible, con la del navegador. */
 export function speak(lines: Line[], level: Level, cloud: boolean, onEnd: (failed: boolean) => void) {
   stopVoice();
+  if (respell) lines = lines.map((l) => ({ ...l, text: respell!(l.text) }));
   if (cloud) void speakCloud(lines, level, onEnd);
   else speakLocal(lines, level, onEnd);
 }

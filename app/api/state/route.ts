@@ -17,10 +17,11 @@ export async function PATCH(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
   const body = await req.json().catch(() => null);
-  const { level, goal, remindHour, nick } = (body ?? {}) as Record<string, unknown>;
+  const { level, goal, remindHour, nick, nickSay } = (body ?? {}) as Record<string, unknown>;
   const ok =
     (level === undefined || LEVELS.includes(level as Level)) &&
     (nick === undefined || readNick(nick) !== undefined) &&
+    (nickSay === undefined || readNick(nickSay) !== undefined) &&
     (goal === undefined || Object.keys(GOALS).includes(String(goal))) &&
     (remindHour === undefined || (Number.isInteger(remindHour) && Number(remindHour) >= 8 && Number(remindHour) <= 22));
   if (!ok) return Response.json({ error: "Valor inválido." }, { status: 400 });
@@ -31,6 +32,7 @@ export async function PATCH(req: Request) {
       m.pace = 0;
     }
     if (nick !== undefined) m.nick = readNick(nick) ?? null;
+    if (nickSay !== undefined) m.nickSay = readNick(nickSay) ?? null;
     if (goal !== undefined) m.goal = Number(goal);
     if (remindHour !== undefined) m.remindHour = Number(remindHour);
     await save(user, m);

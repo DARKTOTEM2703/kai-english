@@ -2,7 +2,7 @@ import "server-only";
 import type { PushSubscription } from "web-push";
 import { exclusive, listDocs, readDoc, writeDoc } from "./db";
 import { soundName } from "./phonetics";
-import { LEVELS, type AppState, type Lesson, type Level, type Practice, type Session, type Teammate, type Turn } from "./tutor";
+import { LEVELS, type AdminReport, type AppState, type Lesson, type Level, type Practice, type Session, type Teammate, type Turn } from "./tutor";
 import type { User } from "./user";
 
 /** Repaso espaciado (Leitner): cada acierto aleja la siguiente fecha. */
@@ -24,6 +24,8 @@ export type Memory = {
   name: string | null;
   /** Cómo quiere que le digan; manda sobre el nombre de Google. */
   nick: string | null;
+  /** Cómo suena ese nombre leído en español; solo lo usa la voz. */
+  nickSay: string | null;
   email: string | null;
   /** Puntos por día local y meta diaria. */
   xp: Record<string, number>;
@@ -48,6 +50,7 @@ export const empty = (): Memory => ({
   lessonsDone: [],
   name: null,
   nick: null,
+  nickSay: null,
   email: null,
   xp: {},
   goal: 30,
@@ -69,6 +72,7 @@ export const forget = (m: Memory): Memory => ({
   usage: m.usage,
   goal: m.goal,
   nick: m.nick,
+  nickSay: m.nickSay,
   push: m.push,
   remindHour: m.remindHour,
 });
@@ -241,6 +245,22 @@ export function reminder(m: Memory, others: Memory[]): { title: string; body: st
   return { title: "¿Platicamos un ratito?", body: `${hi}cuéntame algo de tu día en inglés, aunque sea poquito.` };
 }
 
+/** Resumen de gasto para la cuenta dueña. No incluye pláticas ni recuerdos. */
+export async function adminReport(u: User): Promise<AdminReport> {
+  const users = (await listDocs<Partial<Memory>>("users")).map(({ data }) => ({ ...empty(), ...data }));
+  if (u.key === "local") users.push(await load(u));
+  const [guests, voice] = await Promise.all([guestSpend(), voiceUsage()]);
+  return {
+    people: users
+      .map((m) => ({ name: callName(m) ?? "Sin nombre", email: m.email, ...spending(m), last: Object.keys(m.usage).sort().at(-1) ?? null }))
+      .sort((a, b) => b.monthUsd - a.monthUsd),
+    guestsUsd: guests[month()] ?? 0,
+    guestsLimit: limit("GUESTS_MONTHLY_LIMIT_USD", 1),
+    voiceChars: voice[month()] ?? 0,
+    voiceLimit: voiceLimit(),
+  };
+}
+
 export async function publicState(u: User, m: Memory): Promise<AppState> {
   const { level, practice, turns, facts, weak, lessonsDone } = m;
   let session: Session | null = null;
@@ -261,8 +281,11 @@ export async function publicState(u: User, m: Memory): Promise<AppState> {
     push: m.push.length > 0,
     remindHour: m.remindHour,
     name: callName(m),
+    nick: m.nick,
+    nickSay: m.nickSay,
+    admin: u.owner,
+    build: process.env.K_REVISION ?? null,
     cloudVoice: voiceOn() && ((await voiceUsage())[month()] ?? 0) < voiceCap(u),
     email: u.email,
-    usage: spending(m),
   };
 }

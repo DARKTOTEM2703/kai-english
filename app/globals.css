@@ -154,3 +154,48 @@
 @keyframes rise { from { opacity: 0; translate: 0 0.5rem; } }
 @keyframes hello { 0% { translate: 0 1.5em; scale: 0.9; } 45% { translate: 0 -0.9em; rotate: -5deg; } 70% { rotate: 4deg; } }
 @keyframes blink { 0%, 92%, 100% { scale: 1; } 96% { scale: 1 0.08; } }
+
+/* Menú de cuenta: pegado a su botón donde hay anclaje; si no, en la esquina superior derecha. */
+.account {
+  position: fixed;
+  inset: 5rem 1.25rem auto auto;
+  margin: 0;
+  color: inherit;
+}
+@supports (position-area: block-end span-inline-start) {
+  .account {
+    inset: auto;
+    margin-block: 0.5rem;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+/* Ajustes: pantalla completa en el celular, ventana centrada en la PC. */
+.settings {
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  overscroll-behavior: contain;
+  @media (width >= 40rem) {
+    height: fit-content;
+    max-height: min(85dvh, 48rem);
+    margin: auto;
+  }
+  @media (width < 40rem) {
+    max-width: none;
+  }
+}
+.settings::backdrop {
+  background: rgb(0 0 0 / 0.6);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* iOS hace zoom al tocar un campo con letra menor a 16 px. */
+@media (pointer: coarse) {
+  input,
+  select {
+    font-size: 16px;
+  }
+}

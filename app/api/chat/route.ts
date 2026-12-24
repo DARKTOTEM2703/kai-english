@@ -45,8 +45,9 @@ async function readInput(req: Request): Promise<Input | null> {
 
 /** Agrega sin duplicar y conserva lo más reciente. */
 const merge = (list: string[], items: string[], max: number) => {
-  const seen = new Set(list.map((x) => x.toLowerCase()));
-  const fresh = items.map((x) => x.trim().slice(0, 120)).filter((x) => x && !seen.has(x.toLowerCase()));
+  const same = (x: string) => x.toLowerCase().replace(/[.\s]+$/, "");
+  const seen = new Set(list.map(same));
+  const fresh = items.map((x) => x.trim().slice(0, 120)).filter((x) => x && !seen.has(same(x)));
   return [...list, ...fresh].slice(-max);
 };
 

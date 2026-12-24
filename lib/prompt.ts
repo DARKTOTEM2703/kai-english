@@ -53,6 +53,7 @@ export function buildSystemPrompt(m: Memory): string {
     parts.push(`TOPIC: ${TOPICS[s.id].goal} If they drift to something else, follow them.`);
   }
   if (m.nick) parts.push(`CALL THEM "${m.nick}" (use it now and then, not every turn), even if a remembered fact says another name.`);
+  if (m.nick && m.nickSay) parts.push(`Their name sounds like "${m.nickSay}" in Spanish. Speech may be heard that way, but always write "${m.nick}", and use that sound in any IPA.`);
   if (m.facts.length) parts.push(`YOU REMEMBER ABOUT THEM: ${m.facts.join("; ")}`);
   if (m.weak.length) parts.push(`THEIR WEAK POINTS: ${m.weak.join("; ")}`);
   const sounds = topSounds(m);

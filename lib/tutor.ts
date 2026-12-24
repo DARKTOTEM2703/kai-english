@@ -62,10 +62,24 @@ export type AppState = {
   push: boolean;
   remindHour: number;
   name: string | null;
+  /** Nombre elegido en el perfil y cómo suena; null si aún no lo crea. */
+  nick: string | null;
+  nickSay: string | null;
+  /** Cuenta dueña: puede ver el panel de administración. */
+  admin: boolean;
+  /** Versión desplegada: si cambia, la app abierta se actualiza sola. */
+  build: string | null;
   cloudVoice: boolean;
   /** Cuenta con la que se entró; null en la PC. */
   email: string | null;
-  usage: { dayUsd: number; dayLimit: number; monthUsd: number; monthLimit: number; turnsLeft: number };
+};
+
+export type AdminReport = {
+  people: { name: string; email: string | null; dayUsd: number; dayLimit: number; monthUsd: number; monthLimit: number; turnsLeft: number; last: string | null }[];
+  guestsUsd: number;
+  guestsLimit: number;
+  voiceChars: number;
+  voiceLimit: number;
 };
 
 export type Reply = { state: AppState; score: number | null; issues: Issue[]; passed: boolean; lessonDone: boolean; xp: number; goalMet: boolean };
@@ -80,12 +94,24 @@ export const VOICES = {
   Charon: "Charon · grave y sereno",
   Puck: "Puck · alegre",
   Orus: "Orus · firme",
+  Achird: "Achird · amigable",
+  Algieba: "Algieba · suave",
+  Umbriel: "Umbriel · relajado",
+  Iapetus: "Iapetus · claro",
+  Zubenelgenubi: "Zuben · casual",
   Fenrir: "Fenrir · enérgico",
   Aoede: "Aoede · cálida",
   Kore: "Kore · clara",
   Leda: "Leda · juvenil",
   Zephyr: "Zephyr · brillante",
+  Sulafat: "Sulafat · acogedora",
+  Vindemiatrix: "Vinde · dulce",
+  Despina: "Despina · suave",
+  Laomedeia: "Lao · animada",
+  Callirrhoe: "Calli · relajada",
 } as const;
+/** Las demás son femeninas. */
+export const MALE_VOICES: string[] = ["Charon", "Puck", "Orus", "Achird", "Algieba", "Umbriel", "Iapetus", "Zubenelgenubi", "Fenrir"];
 export type VoiceName = keyof typeof VOICES;
 
 export const PASS_SCORE = 80;
