@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { GoogleAuth } from "google-auth-library";
-import { DATA_DIR, reserveVoice } from "@/lib/store";
+import { DATA_DIR } from "@/lib/db";
+import { reserveVoice } from "@/lib/store";
 import { VOICES } from "@/lib/tutor";
 import { currentUser, unauthorized } from "@/lib/user";
 

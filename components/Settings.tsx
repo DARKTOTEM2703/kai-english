@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { VOICES, type AppState } from "@/lib/tutor";
+import { GOALS, VOICES, type AppState } from "@/lib/tutor";
 import { saveKai, savedKai, savedSpeed, savedVoice, saveSpeed, saveVoice, speak, SPEEDS, voicesFor } from "@/lib/voice";
 
 const field = "min-h-11 w-full rounded-xl border border-muted bg-card px-3 font-semibold";
@@ -9,7 +9,7 @@ const SAMPLE = {
   es: "Hola, soy Kai. ¿Qué cuentas hoy?",
 };
 
-export default function Settings({ app, onForget }: { app: AppState; onForget: () => void }) {
+export default function Settings({ app, onGoal, onForget }: { app: AppState; onGoal: (goal: number) => void; onForget: () => void }) {
   const [, refresh] = useState(0);
   const [ready, setReady] = useState(false);
 
@@ -23,7 +23,7 @@ export default function Settings({ app, onForget }: { app: AppState; onForget: (
 
   return (
     <details className="rounded-3xl border-2 border-line bg-card px-5 py-3">
-      <summary className="py-1 font-bold">Voz y memoria de Kai</summary>
+      <summary className="py-1 font-bold">Ajustes, voz y memoria</summary>
       <div className="flex flex-col gap-5 py-3">
         {app.email && (
           <p className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -34,6 +34,12 @@ export default function Settings({ app, onForget }: { app: AppState; onForget: (
             </button>
           </p>
         )}
+        <label className="flex flex-col gap-1 text-sm font-bold">
+          Meta diaria
+          <select value={app.goal} className={field} onChange={(e) => onGoal(Number(e.target.value))}>
+            {Object.entries(GOALS).map(([n, label]) => <option key={n} value={n}>{label} · {n} puntos</option>)}
+          </select>
+        </label>
         {ready && app.cloudVoice && (
           <label className="flex flex-col gap-1 text-sm font-bold">
             Voz de Kai

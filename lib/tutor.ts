@@ -55,13 +55,25 @@ export type AppState = {
   suggest: Level | null;
   lessonsDone: Lesson[];
   streak: number;
+  xp: number;
+  goal: number;
+  /** Últimos siete días, del más viejo a hoy. */
+  week: { day: string; active: boolean }[];
+  push: boolean;
+  remindHour: number;
+  name: string | null;
   cloudVoice: boolean;
   /** Cuenta con la que se entró; null en la PC. */
   email: string | null;
   usage: { dayUsd: number; dayLimit: number; monthUsd: number; monthLimit: number; turnsLeft: number };
 };
 
-export type Reply = { state: AppState; score: number | null; issues: Issue[]; passed: boolean; lessonDone: boolean };
+export type Reply = { state: AppState; score: number | null; issues: Issue[]; passed: boolean; lessonDone: boolean; xp: number; goalMet: boolean };
+
+export type Teammate = { name: string; me: boolean; xp: number; goal: number; streak: number };
+
+export const GOALS = { 15: "Tranqui", 30: "Normal", 60: "Con todo" } as const;
+export const XP = { turn: 2, phrase: 10, lesson: 20 };
 
 /** Voces Chirp 3 HD: el mismo nombre existe en inglés y en español, así Kai suena como una sola persona. */
 export const VOICES = {

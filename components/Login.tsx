@@ -20,7 +20,7 @@ export default function Login({ clientId, onDone }: { clientId: string | null; o
       body: JSON.stringify({ credential }),
     }).catch(() => null);
     if (res?.ok) onDone();
-    else setError("Google no pudo confirmar tu cuenta. Intenta de nuevo.");
+    else setError((await res?.json().catch(() => null))?.error ?? "No hay conexión. Intenta de nuevo.");
   });
 
   useEffect(() => {

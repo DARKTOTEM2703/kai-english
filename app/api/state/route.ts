@@ -1,8 +1,9 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { DATA_DIR, exclusive, forget, load, publicState, save } from "@/lib/store";
+import { DATA_DIR, exclusive } from "@/lib/db";
+import { forget, load, publicState, save } from "@/lib/store";
 import { currentUser, unauthorized } from "@/lib/user";
-import { LEVELS, type Level } from "@/lib/tutor";
+import { GOALS, LEVELS, type Level } from "@/lib/tutor";
 
 export const dynamic = "force-dynamic";
 
@@ -16,11 +17,20 @@ export async function PATCH(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
   const body = await req.json().catch(() => null);
-  if (!LEVELS.includes(body?.level)) return Response.json({ error: "Nivel inválido." }, { status: 400 });
+  const { level, goal, remindHour } = (body ?? {}) as Record<string, unknown>;
+  const ok =
+    (level === undefined || LEVELS.includes(level as Level)) &&
+    (goal === undefined || Object.keys(GOALS).includes(String(goal))) &&
+    (remindHour === undefined || (Number.isInteger(remindHour) && Number(remindHour) >= 8 && Number(remindHour) <= 22));
+  if (!ok) return Response.json({ error: "Valor inválido." }, { status: 400 });
   return exclusive(user.key, async () => {
     const m = await load(user);
-    m.level = body.level as Level;
-    m.pace = 0;
+    if (level !== undefined) {
+      m.level = level as Level;
+      m.pace = 0;
+    }
+    if (goal !== undefined) m.goal = Number(goal);
+    if (remindHour !== undefined) m.remindHour = Number(remindHour);
     await save(user, m);
     return Response.json(await publicState(user, m));
   });

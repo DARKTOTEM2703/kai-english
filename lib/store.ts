@@ -1,11 +1,9 @@
 import "server-only";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
-import type { User } from "./user";
+import type { PushSubscription } from "web-push";
+import { exclusive, listDocs, readDoc, writeDoc } from "./db";
 import { soundName } from "./phonetics";
-import { LEVELS, type AppState, type Lesson, type Level, type Practice, type Session, type Turn } from "./tutor";
-
-export const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), ".data");
+import { LEVELS, type AppState, type Lesson, type Level, type Practice, type Session, type Teammate, type Turn } from "./tutor";
+import type { User } from "./user";
 
 /** Repaso espaciado (Leitner): cada acierto aleja la siguiente fecha. */
 export type Card = { phrase: string; ipa: string; hint: string; box: number; due: string };
@@ -23,11 +21,19 @@ export type Memory = {
   /** De -4 (le cuesta) a 4 (le queda fácil). */
   pace: number;
   lessonsDone: Lesson[];
+  name: string | null;
+  email: string | null;
+  /** Puntos por día local y meta diaria. */
+  xp: Record<string, number>;
+  goal: number;
+  push: PushSubscription[];
+  remindHour: number;
+  lastReminded: string | null;
   /** Gasto por día local (AAAA-MM-DD). */
   usage: Record<string, { usd: number; calls: number }>;
 };
 
-const empty = (): Memory => ({
+export const empty = (): Memory => ({
   level: "B1",
   session: null,
   practice: null,
@@ -38,46 +44,30 @@ const empty = (): Memory => ({
   sounds: {},
   pace: 0,
   lessonsDone: [],
+  name: null,
+  email: null,
+  xp: {},
+  goal: 30,
+  push: [],
+  remindHour: 19,
+  lastReminded: null,
   usage: {},
 });
 
-// En la PC se conserva memory.json; en la nube hay un archivo por persona.
-const fileOf = (u: User) => (u.key === "local" ? path.join(DATA_DIR, "memory.json") : path.join(DATA_DIR, "users", `${u.key}.json`));
-
-async function readJson<T extends object>(file: string, initial: T): Promise<T> {
-  try {
-    return { ...initial, ...JSON.parse(await readFile(file, "utf8")) };
-  } catch (err) {
-    // Solo un archivo inexistente es "memoria nueva"; si está dañado, no se pisa ni se ignora el gasto.
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return initial;
-    throw err;
-  }
-}
-
-async function writeJson(file: string, data: object) {
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  await writeFile(`${file}.tmp`, JSON.stringify(data, null, 2), { mode: 0o600 });
-  await rename(`${file}.tmp`, file);
-}
-
-export const load = (u: User): Promise<Memory> => readJson(fileOf(u), empty());
-export const save = (u: User, m: Memory) => writeJson(fileOf(u), m);
+export const loadKey = (key: string): Promise<Memory> => readDoc("users", key, empty());
+export const saveKey = (key: string, m: Memory) => writeDoc("users", key, m);
+export const load = async (u: User): Promise<Memory> => ({ ...(await loadKey(u.key)), name: u.name, email: u.email });
+export const save = (u: User, m: Memory) => saveKey(u.key, m);
 
 /** Borra lo personal, conserva el gasto para que los límites sigan valiendo. */
 export const forget = (m: Memory): Memory => ({
   ...empty(),
   level: m.level,
   usage: m.usage,
+  goal: m.goal,
+  push: m.push,
+  remindHour: m.remindHour,
 });
-
-// Una operación a la vez por persona (y por archivo compartido): evita perder escrituras o rebasar límites.
-const chains = new Map<string, Promise<unknown>>();
-export function exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const run = (chains.get(key) ?? Promise.resolve()).then(fn, fn);
-  const tail = run.catch(() => {}).finally(() => chains.get(key) === tail && chains.delete(key));
-  chains.set(key, tail);
-  return run;
-}
 
 /* ---------- Límites de gasto ---------- */
 
@@ -110,8 +100,7 @@ export function spending(m: Memory) {
 }
 
 /** Gasto mensual de todos los invitados juntos. La cuenta dueña no cuenta aquí: su cuota queda reservada. */
-const GUESTS_FILE = path.join(DATA_DIR, "guests-spend.json");
-const guestSpend = () => readJson<Record<string, number>>(GUESTS_FILE, {});
+const guestSpend = () => readDoc<Record<string, number>>("shared", "guests-spend", {});
 
 export const guestsOver = async (u: User) =>
   !u.owner && ((await guestSpend())[month()] ?? 0) >= limit("GUESTS_MONTHLY_LIMIT_USD", 1);
@@ -124,7 +113,7 @@ export async function charge(user: User, m: Memory, usd: number) {
   if (user.owner) return;
   await exclusive("guests", async () => {
     const total = await guestSpend();
-    await writeJson(GUESTS_FILE, { ...total, [month()]: (total[month()] ?? 0) + usd });
+    await writeDoc("shared", "guests-spend", { ...total, [month()]: (total[month()] ?? 0) + usd });
   });
 }
 
@@ -164,8 +153,7 @@ const month = () => today().slice(0, 7);
 /** Chirp 3 HD regala 1,000,000 de caracteres al mes; el tope deja margen para no pagar nunca. */
 const voiceLimit = () => limit("VOICE_MONTHLY_CHARS", 900_000);
 /** Caracteres por mes de todas las cuentas juntas: la cuota gratuita también es una sola. */
-const VOICE_FILE = path.join(DATA_DIR, "voice-usage.json");
-const voiceUsage = () => readJson<Record<string, number>>(VOICE_FILE, {});
+const voiceUsage = () => readDoc<Record<string, number>>("shared", "voice-usage", {});
 const voiceOn = () => process.env.CLOUD_VOICE === "1";
 
 // Los invitados llegan hasta dos tercios; el resto queda para la cuenta dueña.
@@ -178,19 +166,65 @@ export const reserveVoice = (u: User, chars: number): Promise<boolean> =>
     const used = await voiceUsage();
     const total = (used[month()] ?? 0) + chars;
     if (total > voiceCap(u)) return false;
-    await writeJson(VOICE_FILE, { ...used, [month()]: total });
+    await writeDoc("shared", "voice-usage", { ...used, [month()]: total });
     return true;
   });
 
-function streak(m: Memory) {
+/* ---------- Hábito ---------- */
+
+export const addXp = (m: Memory, n: number) => {
+  m.xp[today()] = (m.xp[today()] ?? 0) + n;
+};
+const xpToday = (m: Memory) => m.xp[today()] ?? 0;
+
+const shift = (days: number) => {
   const d = new Date();
-  if (!m.usage[today(d)]) d.setDate(d.getDate() - 1);
+  d.setDate(d.getDate() - days);
+  return today(d);
+};
+const active = (m: Memory, daysAgo: number) => Boolean(m.xp[shift(daysAgo)] || m.usage[shift(daysAgo)]);
+
+/** Días seguidos. Perdona un día suelto por semana: faltar una vez no debe tirar el hábito. */
+function streak(m: Memory) {
   let n = 0;
-  while (m.usage[today(d)]) {
-    n++;
-    d.setDate(d.getDate() - 1);
+  let sinceGap = 7;
+  for (let i = active(m, 0) ? 0 : 1; ; i++) {
+    if (active(m, i)) {
+      n++;
+      sinceGap++;
+    } else if (sinceGap >= 6 && active(m, i + 1)) sinceGap = 0;
+    else return n;
   }
-  return n;
+}
+
+const allowed = () => (process.env.ALLOWED_EMAILS ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+/** Sin lista puede entrar cualquiera con cuenta de Google. */
+export const isAllowed = (email: string | null) => !allowed().length || (email !== null && allowed().includes(email.toLowerCase()));
+
+/** El equipo solo existe con lista cerrada: así nadie ve el progreso de desconocidos. */
+export async function team(u: User): Promise<Teammate[]> {
+  if (allowed().length < 2) return [];
+  const users = await listDocs<Partial<Memory>>("users");
+  return users
+    .map(({ id, data }) => ({ id, m: { ...empty(), ...data } }))
+    .filter(({ m }) => m.email && isAllowed(m.email))
+    .map(({ id, m }) => ({ name: m.name ?? "Sin nombre", me: id === u.key, xp: xpToday(m), goal: m.goal, streak: streak(m) }))
+    .sort((a, b) => Number(b.me) - Number(a.me));
+}
+
+/** Texto del recordatorio, o null si hoy ya cumplió. */
+export function reminder(m: Memory, others: Memory[]): { title: string; body: string } | null {
+  const xp = xpToday(m);
+  if (xp >= m.goal) return null;
+  const hi = m.name ? `${m.name}, ` : "";
+  const days = streak(m);
+  const due = dueCards(m).length;
+  const mate = others.find((o) => o.name && xpToday(o) >= o.goal);
+  if (xp > 0) return { title: "Ya casi llegas a tu meta", body: `${hi}te faltan ${m.goal - xp} puntos. Un ratito y listo.` };
+  if (days >= 2) return { title: `Llevas ${days} días seguidos`, body: `${hi}con una plática corta la mantienes. ¿Cómo te fue hoy?` };
+  if (mate) return { title: `${mate.name} ya practicó hoy`, body: `${hi}te toca. Te espero cuando quieras.` };
+  if (due > 0) return { title: "Repaso rápido", body: `${hi}tengo ${due === 1 ? "una frase tuya" : `${due} frases tuyas`} para hoy. Son dos minutos.` };
+  return { title: "¿Platicamos un ratito?", body: `${hi}cuéntame algo de tu día en inglés, aunque sea poquito.` };
 }
 
 export async function publicState(u: User, m: Memory): Promise<AppState> {
@@ -207,6 +241,12 @@ export async function publicState(u: User, m: Memory): Promise<AppState> {
     sounds: topSounds(m),
     suggest: suggest(m),
     streak: streak(m),
+    xp: xpToday(m),
+    goal: m.goal,
+    week: [6, 5, 4, 3, 2, 1, 0].map((i) => ({ day: shift(i), active: active(m, i) })),
+    push: m.push.length > 0,
+    remindHour: m.remindHour,
+    name: u.name,
     cloudVoice: voiceOn() && ((await voiceUsage())[month()] ?? 0) < voiceCap(u),
     email: u.email,
     usage: spending(m),

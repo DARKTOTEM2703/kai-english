@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# Despliega Kai en Cloud Run con login de Google propio: entra cualquiera con cuenta de Google.
-# Cada cuenta tiene su memoria y su límite; los invitados comparten un tope aparte del de OWNER.
-# Uso: PROJECT=mi-proyecto OWNER=yo@gmail.com CLIENT_ID=xxx.apps.googleusercontent.com ./deploy.sh
+# Despliega Kai en Cloud Run con login de Google; la memoria vive en Firestore y Cloud Scheduler manda los recordatorios.
+# Solo entran OWNER y los correos de GUESTS (separados por coma). Los invitados comparten un tope aparte del de OWNER.
+# Uso: PROJECT=mi-proyecto OWNER=yo@gmail.com GUESTS=alguien@gmail.com CLIENT_ID=xxx.apps.googleusercontent.com ./deploy.sh
 set -euo pipefail
 : "${PROJECT:?Falta PROJECT}" "${OWNER:?Falta OWNER (tu cuenta de Google)}" "${CLIENT_ID:?Falta CLIENT_ID (cliente OAuth web, no es secreto)}"
 REGION="${REGION:-us-central1}"
 SERVICE=kai
-BUCKET="${PROJECT}-kai-data"
+ALLOWED="$OWNER${GUESTS:+,$GUESTS}"
+ZONE=America/Mexico_City
 SA="kai-app@${PROJECT}.iam.gserviceaccount.com"
 g() { gcloud --project="$PROJECT" --account="$OWNER" --quiet "$@"; }
 
 g services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-  aiplatform.googleapis.com texttospeech.googleapis.com storage.googleapis.com
+  aiplatform.googleapis.com texttospeech.googleapis.com storage.googleapis.com \
+  firestore.googleapis.com cloudscheduler.googleapis.com
 
 g iam service-accounts describe "$SA" >/dev/null 2>&1 || g iam service-accounts create kai-app --display-name="Kai"
-for role in roles/aiplatform.user roles/serviceusage.serviceUsageConsumer; do
+for role in roles/aiplatform.user roles/serviceusage.serviceUsageConsumer roles/datastore.user; do
   g projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role="$role" --condition=None >/dev/null
 done
 
@@ -27,18 +29,21 @@ for i in 1 2 3 4 5 6; do # La cuenta recién creada tarda en propagarse.
   sleep 10
 done
 
-g storage buckets describe "gs://$BUCKET" >/dev/null 2>&1 || g storage buckets create "gs://$BUCKET" \
-  --location="$REGION" --uniform-bucket-level-access --public-access-prevention
-g storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$SA" --role=roles/storage.objectUser >/dev/null
+g firestore databases describe --database="(default)" >/dev/null 2>&1 || \
+  g firestore databases create --database="(default)" --location="$REGION" --type=firestore-native
 
-# Una sola instancia: la memoria es un archivo y no admite escrituras simultáneas.
+NUMBER="$(g projects describe "$PROJECT" --format='value(projectNumber)')"
+URL="https://$SERVICE-$NUMBER.$REGION.run.app"
+CRON_SA="kai-cron@${PROJECT}.iam.gserviceaccount.com" # Sin permisos: solo identifica al programador ante la app.
+g iam service-accounts describe "$CRON_SA" >/dev/null 2>&1 || g iam service-accounts create kai-cron --display-name="Kai recordatorios"
+
+# Una sola instancia: los turnos por cuenta y los topes de gasto se ordenan en memoria del proceso.
 deploy() {
   g run deploy "$SERVICE" --source=. --region="$REGION" --service-account="$SA" \
     --build-service-account="projects/$PROJECT/serviceAccounts/$BUILD_SA" \
     --allow-unauthenticated --no-iap --min-instances=0 --max-instances=1 --memory=512Mi --cpu=1 \
-    --add-volume="name=data,type=cloud-storage,bucket=$BUCKET,mount-options=uid=1000;gid=1000" \
-    --add-volume-mount="volume=data,mount-path=/data" \
-    --set-env-vars="DATA_DIR=/data,TZ=America/Mexico_City,GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,GOOGLE_CLIENT_ID=$CLIENT_ID,OWNER_EMAIL=$OWNER,CLOUD_VOICE=1,DAILY_LIMIT_USD=0.10,MONTHLY_LIMIT_USD=1.00,GUESTS_MONTHLY_LIMIT_USD=1.00"
+    --clear-volumes --clear-volume-mounts \
+    --set-env-vars="^|^STORE=firestore|DATA_DIR=/tmp/kai|TZ=$ZONE|APP_URL=$URL|SCHEDULER_ACCOUNT=$CRON_SA|GOOGLE_CLOUD_PROJECT=$PROJECT|GOOGLE_CLOUD_LOCATION=global|GOOGLE_CLIENT_ID=$CLIENT_ID|OWNER_EMAIL=$OWNER|ALLOWED_EMAILS=$ALLOWED|CLOUD_VOICE=1|DAILY_LIMIT_USD=0.10|MONTHLY_LIMIT_USD=1.00|GUESTS_MONTHLY_LIMIT_USD=1.00"
 }
 # En un proyecto nuevo los permisos tardan unos minutos en aplicarse.
 for i in 1 2 3; do
@@ -48,4 +53,10 @@ for i in 1 2 3; do
   sleep 60
 done
 
-g run services describe "$SERVICE" --region="$REGION" --format='value(status.url)'
+# Un solo trabajo cada hora (hay 3 gratis por cuenta de facturación); la app decide a quién le toca.
+verb=create
+g scheduler jobs describe kai-remind --location="$REGION" >/dev/null 2>&1 && verb=update
+g scheduler jobs "$verb" http kai-remind --location="$REGION" --schedule="0 8-22 * * *" --time-zone="$ZONE" \
+  --uri="$URL/api/remind" --http-method=POST --oidc-service-account-email="$CRON_SA" --oidc-token-audience=kai-remind
+
+echo "$URL"

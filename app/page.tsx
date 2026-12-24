@@ -179,10 +179,11 @@ export default function Page() {
     void send({ type: "start", session });
   }
 
-  function changeLevel(level: Level) {
-    setApp((a) => a && { ...a, level });
-    void refresh({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level }) });
+  function patch(change: { level?: Level; goal?: number }) {
+    setApp((a) => a && { ...a, ...change });
+    void refresh({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
   }
+  const changeLevel = (level: Level) => patch({ level });
 
   function leave() {
     run.current++;
@@ -214,6 +215,7 @@ export default function Page() {
 
   useEffect(() => {
     onMount();
+    navigator.serviceWorker?.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
     const kd = (e: KeyboardEvent) => onKeyDown(e);
     const ku = (e: KeyboardEvent) => onKeyUp(e);
     const blur = () => onBlur();
@@ -272,8 +274,8 @@ export default function Page() {
       <main className="flex flex-1 flex-col gap-6">
         {!active && (
           <>
-            <Home app={app} onStart={start} onLevel={changeLevel} />
-            <Settings app={app} onForget={() => void refresh({ method: "DELETE" })} />
+            <Home app={app} onStart={start} onLevel={changeLevel} onState={setApp} />
+            <Settings app={app} onGoal={(goal) => patch({ goal })} onForget={() => void refresh({ method: "DELETE" })} />
           </>
         )}
 
@@ -318,6 +320,12 @@ export default function Page() {
                 )}
                 {last?.passed && (
                   <p className="text-center text-lg font-black text-kai dark:text-emerald-300">¡Te salió! {last.score}/100</p>
+                )}
+                {last && last.xp > 0 && (
+                  <p className="text-center text-sm font-bold text-muted">+{last.xp} puntos · {app.xp} de {app.goal} hoy</p>
+                )}
+                {last?.goalMet && (
+                  <p className="flex items-center justify-center gap-2 rounded-2xl bg-[#ffd84d] px-4 py-3 font-extrabold text-[#17263c]"><Icon name="party" /> ¡Cumpliste tu meta de hoy!</p>
                 )}
                 {last?.lessonDone && (
                   <p className="flex items-center justify-center gap-2 rounded-2xl bg-kai-soft px-4 py-3 font-extrabold"><Icon name="party" /> {session?.kind === "review" ? "Repaso terminado" : "Lección terminada"}</p>

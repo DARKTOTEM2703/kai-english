@@ -1,6 +1,8 @@
 import { LESSONS, TOPICS, type AppState, type Lesson, type Level, type Session, type Topic } from "@/lib/tutor";
 import Face from "./Face";
+import Habit from "./Habit";
 import Icon from "./Icon";
+import Phone from "./Phone";
 
 // Colores fijos con texto oscuro: se ven igual de alegres en modo claro y oscuro.
 const TILE: Record<Topic, string> = {
@@ -15,7 +17,8 @@ const ZIGZAG = ["ml-0", "ml-10", "ml-20", "ml-10"];
 
 function greeting(app: AppState) {
   const h = new Date().getHours();
-  const hello = h < 12 ? "¡Buenos días!" : h < 19 ? "¡Buenas tardes!" : "¡Buenas noches!";
+  const name = app.name ? `, ${app.name}` : "";
+  const hello = `¡${h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches"}${name}!`;
   if (app.due > 0) return `${hello} Tengo ${app.due === 1 ? "una frase tuya" : `${app.due} frases tuyas`} para repasar. ¿Le damos?`;
   if (app.turns.length) return `${hello} Qué gusto verte otra vez. ¿Seguimos platicando?`;
   return `${hello} Soy Kai. Platicamos en inglés y yo te ayudo en español, sin prisa.`;
@@ -25,10 +28,12 @@ export default function Home({
   app,
   onStart,
   onLevel,
+  onState,
 }: {
   app: AppState;
   onStart: (s: Session) => void;
   onLevel: (l: Level) => void;
+  onState: (s: AppState) => void;
 }) {
   const lessons = Object.keys(LESSONS) as Lesson[];
   const next = lessons.find((id) => !app.lessonsDone.includes(id));
@@ -73,6 +78,8 @@ export default function Home({
         </section>
       </div>
 
+      <div className="flex min-w-0 flex-col gap-8">
+      <Habit app={app} />
       <section>
         <h2 className="text-xl font-black">Tu camino</h2>
         <p className="mb-5 text-sm text-muted">
@@ -102,6 +109,8 @@ export default function Home({
           })}
         </ol>
       </section>
+      <Phone app={app} onState={onState} />
+      </div>
     </div>
   );
 }

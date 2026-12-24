@@ -7,6 +7,7 @@ export async function POST(req: Request) {
   if (!json(req)) return new Response(null, { status: 415 });
   const body = await req.json().catch(() => null);
   const cookie = typeof body?.credential === "string" && body.credential.length < 5000 ? await login(body.credential) : null;
+  if (cookie === "blocked") return Response.json({ error: "Esta cuenta no está en la lista. Pide que te agreguen." }, { status: 403 });
   if (!cookie) return Response.json({ error: "Google no pudo confirmar tu cuenta. Intenta de nuevo." }, { status: 401 });
   return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie } });
 }

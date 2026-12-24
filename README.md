@@ -21,7 +21,7 @@ npm run dev                  # http://localhost:3000
 ## Dónde se guarda
 
 Todo vive en `.data/` (o `DATA_DIR`), fuera de git: `memory.json` tiene pláticas (últimos 60 turnos), datos que
-Kai recuerda, frases en repaso, sonidos difíciles y gasto; En la nube hay un archivo por cuenta de Google en `users/`. `voice/` es el caché de audios de Kai.
+Kai recuerda, frases en repaso, sonidos difíciles y gasto. En la nube (`STORE=firestore`) hay un documento de Firestore por cuenta de Google. `voice/` es el caché de audios de Kai.
 Tus grabaciones no se guardan: se envían a Vertex AI para procesarse y se descartan.
 
 ## Límites
@@ -31,5 +31,5 @@ El gasto se estima con los tokens reportados y los precios en `lib/gemini.ts`: a
 
 ## Desplegar
 
-`PROJECT=... OWNER=... CLIENT_ID=... ./deploy.sh` publica en Cloud Run. Entra cualquiera con cuenta de Google.
+`PROJECT=... OWNER=... GUESTS=... CLIENT_ID=... ./deploy.sh` publica en Cloud Run. Solo entran `OWNER` y los correos de `GUESTS`.
 `CLIENT_ID` es un cliente OAuth de tipo web con la URL del servicio como origen autorizado de JavaScript.

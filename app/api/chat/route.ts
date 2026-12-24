@@ -1,9 +1,10 @@
 import type { Part } from "@google/genai";
 import { askKai, hasPrice, model, transcribeSounds } from "@/lib/gemini";
 import { compare, type Verdict } from "@/lib/phonetics";
-import { charge, dueCards, exclusive, load, guestsOver, publicState, save, schedule, spending, type Memory } from "@/lib/store";
+import { exclusive } from "@/lib/db";
+import { addXp, charge, dueCards, load, guestsOver, publicState, save, schedule, spending, today, type Memory } from "@/lib/store";
 import { currentUser, unauthorized } from "@/lib/user";
-import { LESSONS, MAX_SECONDS, PASS_SCORE, TOPICS, type Practice, type Reply, type Segment, type Session } from "@/lib/tutor";
+import { LESSONS, MAX_SECONDS, PASS_SCORE, TOPICS, XP, type Practice, type Reply, type Segment, type Session } from "@/lib/tutor";
 
 const MAX_AUDIO = 44 + (MAX_SECONDS + 1) * 16000 * 2; // WAV mono de 16 bits a 16 kHz
 
@@ -103,9 +104,14 @@ export async function POST(req: Request) {
 
     let verdict: Verdict | null = null;
     let passed = false;
+    let xp = 0;
     const respond = async (lessonDone = false) => {
+      const before = m.xp[today()] ?? 0;
+      if (xp) addXp(m, xp);
       await save(user, m);
       return Response.json({
+        xp,
+        goalMet: before < m.goal && before + xp >= m.goal,
         state: await publicState(user, m),
         score: verdict?.score ?? null,
         issues: verdict?.issues.slice(0, 3).map(({ word, tip }) => ({ word, tip })) ?? [],
@@ -166,6 +172,7 @@ export async function POST(req: Request) {
         }
         for (const k of Object.keys(m.sounds)) if (!v.issues.length) m.sounds[k] = Math.max(0, m.sounds[k] - 0.25);
         schedule(m, target, true);
+        xp += XP.phrase;
         m.practice = null;
         if (m.session.kind === "review") {
           return respond(!nextReview(m, pick(["¡Eso!", "Perfecto.", "Te salió muy bien."])));
@@ -211,11 +218,13 @@ export async function POST(req: Request) {
     m.turns.push({ role: "assistant", text: r.say.map((x) => x.text).join(" "), say: r.say, tip: r.tip });
     m.turns = m.turns.slice(-60);
     m.facts = merge(m.facts, r.remember, 30);
+    if (spoke && heard) xp += XP.turn;
     if (r.weak) m.weak = merge(m.weak, [r.weak], 8);
     if (spoke) m.pace = Math.max(-4, Math.min(4, m.pace + (r.fit === "easy" ? 1 : r.fit === "hard" ? -1 : -Math.sign(m.pace) * 0.25)));
 
     const lesson = m.session.kind === "lesson" ? m.session.id : null;
     const lessonDone = lesson !== null && m.session.exchanges >= 4 && r.lessonDone;
+    if (lessonDone) xp += XP.lesson;
     if (lessonDone && !m.lessonsDone.includes(lesson)) m.lessonsDone.push(lesson);
     return respond(lessonDone);
   });

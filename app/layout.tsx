@@ -6,10 +6,19 @@ const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito" });
 
 export const metadata: Metadata = {
   title: "Kai · Inglés platicando",
+  applicationName: "Kai",
+  appleWebApp: { capable: true, title: "Kai", statusBarStyle: "default" },
+  icons: { icon: "/icon-192.png", apple: "/apple-icon.png" },
   description: "Platica en inglés con Kai: te escucha, te corrige y te acompaña.",
 };
 
-export const viewport: Viewport = { colorScheme: "light dark" };
+export const viewport: Viewport = { 
+  colorScheme: "light dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#e8f4fd" },
+    { media: "(prefers-color-scheme: dark)", color: "#12203a" },
+  ],
+};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
