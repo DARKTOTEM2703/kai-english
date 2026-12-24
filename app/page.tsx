@@ -269,7 +269,7 @@ export default function Page() {
     : { label: session?.kind === "exam" ? "Examen" : "Repaso" };
 
   return (
-    <div className={`mx-auto flex min-h-dvh flex-col gap-6 px-5 py-6 ${active ? "max-w-xl" : "max-w-5xl"}`}>
+    <div className={`mx-auto flex min-h-dvh flex-col gap-6 px-5 py-6 ${active ? "max-w-xl" : "max-w-5xl xl:max-w-[100rem] xl:px-10"}`}>
       <header className="flex min-h-10 items-center justify-between gap-3">
         {active ? (
           <>
@@ -280,8 +280,8 @@ export default function Page() {
         ) : (
           <>
             <h1 className="text-2xl font-black">Kai</h1>
-            <div className="flex items-center gap-2">
-              {app.streak > 0 && <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-sun px-3 py-2 text-sm font-bold"><Icon name="streak" size={18} fill /> {app.streak} {app.streak === 1 ? "día" : "días"}</span>}
+            <div className="flex min-w-0 items-center gap-2">
+              {app.streak > 0 && <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-sun px-3 py-2 text-sm font-bold"><Icon name="streak" size={18} fill /> {app.streak} <span className="max-sm:sr-only">{app.streak === 1 ? "día" : "días"}</span></span>}
               <select aria-label="Tu nivel de inglés" value={app.level} onChange={(e) => changeLevel(e.target.value as Level)}
                 className="min-h-10 min-w-0 rounded-full border-2 border-line bg-card px-3 text-sm font-bold">
                 {LEVELS.map((l) => <option key={l} value={l}>{l} · {LEVEL_NAME[l]}</option>)}

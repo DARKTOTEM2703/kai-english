@@ -41,9 +41,11 @@ export default function Home({
   const lessons = Object.keys(LESSONS) as Lesson[];
   const next = lessons.find((id) => !app.lessonsDone.includes(id));
 
+  // Dos columnas en tableta; en pantallas anchas sus bloques se reparten en tres para que todo quepa sin bajar.
   return (
-    <div className="grid items-start gap-10 md:grid-cols-[1.5fr_1fr] lg:gap-16">
-      <div className="flex min-w-0 flex-col gap-8 md:sticky md:top-6">
+    <div className="grid items-start gap-10 md:grid-cols-[1.5fr_1fr] lg:gap-16 xl:grid-cols-[1.25fr_1fr_0.8fr] xl:grid-rows-[auto_1fr] xl:gap-x-12 xl:gap-y-6">
+      <div className="flex min-w-0 flex-col gap-8 md:sticky md:top-6 xl:contents">
+      <div className="flex min-w-0 flex-col gap-8 xl:col-start-1 xl:row-span-2 xl:row-start-1">
         <section className="flex flex-col items-center gap-6 pt-3 text-center">
           <div className="orb hello text-[0.8rem]"><Face /></div>
           <p className="bubble max-w-md text-xl font-bold text-balance">{greeting(app)}</p>
@@ -91,13 +93,16 @@ export default function Home({
             ))}
           </div>
         </section>
+      </div>
+      <div className="flex min-w-0 flex-col gap-8 xl:col-start-2 xl:row-start-2 xl:gap-6">
         {app.road && <Climb road={app.road} onStart={onStart} />}
         <Phone app={app} onState={onState} hideWhenOn />
       </div>
+      </div>
 
-      <div className="flex min-w-0 flex-col gap-8">
-        <Habit app={app} />
-        <section>
+      <div className="flex min-w-0 flex-col gap-8 xl:contents">
+        <div className="min-w-0 xl:col-start-2 xl:row-start-1"><Habit app={app} /></div>
+        <section className="min-w-0 xl:col-start-3 xl:row-span-2 xl:row-start-1">
           <h2 className="text-xl font-black">Tu camino</h2>
           <p className="mb-5 text-sm text-muted">
             {app.lessonsDone.length} de {lessons.length} lecciones. Duran unos 8 turnos y puedes ir en el orden que quieras.
