@@ -17,22 +17,31 @@ export class Mic {
   private analyser?: AnalyserNode;
   private rec?: MediaRecorder;
   private timer?: ReturnType<typeof setInterval>;
+  /** Cambia al cerrar o reabrir: descarta un permiso que llega tarde. */
+  private gen = 0;
 
   get recording() {
     return this.rec?.state === "recording";
   }
 
-  async open() {
-    if (this.stream?.getAudioTracks()[0]?.readyState === "live") return;
+  /** false si se cerró mientras se pedía permiso: el micrófono queda apagado. */
+  async open(): Promise<boolean> {
+    if (this.stream?.getAudioTracks()[0]?.readyState === "live") return true;
     this.close();
+    const mine = this.gen;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    if (mine !== this.gen) {
+      stream.getTracks().forEach((t) => t.stop());
+      return false;
+    }
     this.stream = stream;
     this.ctx = new AudioContext();
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     this.ctx.createMediaStreamSource(stream).connect(this.analyser);
+    return true;
   }
 
   /** Graba. onEnd avisa al terminar de hablar (si autoStop() es true) o al llegar al máximo. */
@@ -94,6 +103,7 @@ export class Mic {
   }
 
   close() {
+    this.gen++;
     this.cancel();
     this.stream?.getTracks().forEach((t) => t.stop());
     void this.ctx?.close();

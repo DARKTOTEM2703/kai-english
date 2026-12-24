@@ -1,11 +1,11 @@
 import {
   ArrowsClockwiseIcon, BoatIcon, BugBeetleIcon, CalendarDotsIcon, CheckFatIcon, ClockCounterClockwiseIcon, CodeIcon, CoffeeIcon,
-  ConfettiIcon, DiceFiveIcon, FlameIcon, ForkKnifeIcon, GameControllerIcon, GuitarIcon, HandWavingIcon, HandshakeIcon,
+  ConfettiIcon, DiceFiveIcon, FlameIcon, GraduationCapIcon, ForkKnifeIcon, GameControllerIcon, GuitarIcon, HandWavingIcon, HandshakeIcon,
   KanbanIcon, WaveformIcon, type Icon as PhosphorIcon,
 } from "@phosphor-icons/react";
 import type { Lesson, Topic } from "@/lib/tutor";
 
-type Name = Topic | Lesson | "review" | "done" | "streak" | "party";
+type Name = Topic | Lesson | "review" | "done" | "streak" | "party" | "exam";
 
 const ICONS: Record<Name, PhosphorIcon> = {
   casual: CoffeeIcon,
@@ -26,6 +26,7 @@ const ICONS: Record<Name, PhosphorIcon> = {
   done: CheckFatIcon,
   streak: FlameIcon,
   party: ConfettiIcon,
+  exam: GraduationCapIcon,
 };
 
 /** Decorativo: el texto de al lado ya dice qué es. */

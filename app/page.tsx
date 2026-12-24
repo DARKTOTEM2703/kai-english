@@ -122,7 +122,7 @@ export default function Page() {
     setStatus("listening");
     const m = (mic.current ??= new Mic());
     try {
-      await m.open();
+      if (!(await m.open())) return;
     } catch (err) {
       if (id !== run.current) return;
       const name = err instanceof DOMException ? err.name : "";
@@ -266,7 +266,7 @@ export default function Page() {
   const title =
     session?.kind === "topic" ? TOPICS[session.id]
     : session?.kind === "lesson" ? LESSONS[session.id]
-    : { label: "Repaso" };
+    : { label: session?.kind === "exam" ? "Examen" : "Repaso" };
 
   return (
     <div className={`mx-auto flex min-h-dvh flex-col gap-6 px-5 py-6 ${active ? "max-w-xl" : "max-w-5xl"}`}>
@@ -274,7 +274,7 @@ export default function Page() {
         {active ? (
           <>
             <button type="button" className={pill} onClick={leave}>← Terminar</button>
-            <h1 className="flex items-center gap-2 font-extrabold">{session && <Icon name={session.kind === "review" ? "review" : session.id} />}{title.label}</h1>
+            <h1 className="flex items-center gap-2 font-extrabold">{session && <Icon name={session.kind === "review" || session.kind === "exam" ? session.kind : session.id} />}{title.label}</h1>
             <span className="text-sm font-bold text-muted">{app.level}</span>
           </>
         ) : (
@@ -348,8 +348,27 @@ export default function Page() {
                 {last?.goalMet && (
                   <p className="flex items-center justify-center gap-2 rounded-2xl bg-[#ffd84d] px-4 py-3 font-extrabold text-[#17263c]"><Icon name="party" /> ¡Cumpliste tu meta de hoy!</p>
                 )}
-                {last?.lessonDone && (
+                {last?.ready && (
+                  <p className="flex items-center justify-center gap-2 rounded-2xl bg-[#ffd84d] px-4 py-3 text-center font-extrabold text-[#17263c]"><Icon name="exam" /> ¡Ya puedes hacer tu examen para subir a {last.ready}! Está en el inicio.</p>
+                )}
+                {last?.exam && (
+                  <p className="flex items-center justify-center gap-2 rounded-2xl bg-kai-soft px-4 py-3 text-center text-lg font-black">
+                    <Icon name={last.exam.passed ? "party" : "exam"} /> {last.exam.passed ? `¡Subiste a ${last.exam.level}!` : "Casi. Mañana puedes repetirlo."} {last.exam.right} de {last.exam.total}
+                  </p>
+                )}
+                {last?.lessonDone && !last.exam && (
                   <p className="flex items-center justify-center gap-2 rounded-2xl bg-kai-soft px-4 py-3 font-extrabold"><Icon name="party" /> {session?.kind === "review" ? "Repaso terminado" : "Lección terminada"}</p>
+                )}
+
+                {session?.kind === "exam" && app.exam && (
+                  <div data-testid="exam" className="flex flex-col items-center gap-3 rounded-3xl bg-kai-soft p-5 text-center">
+                    <p className="text-sm font-bold">Reto {app.exam.number} de {app.exam.total}</p>
+                    <p className="text-xl font-black text-balance">{app.exam.ask}</p>
+                    <button type="button" className={pill} disabled={status === "thinking"}
+                      onClick={() => { mic.current?.cancel(); stopVoice(); void send({ type: "skip" }); }}>
+                      No sé, siguiente
+                    </button>
+                  </div>
                 )}
 
                 {practice && (
@@ -408,8 +427,8 @@ export default function Page() {
                 )}
               </div>
               <details className="text-center text-sm">
-                <summary className="py-2 font-bold text-muted">Escribir o ver la plática</summary>
-                <form className="flex gap-2 py-2" onSubmit={(e) => {
+                <summary className="py-2 font-bold text-muted">{session?.kind === "exam" ? "Ver la plática" : "Escribir o ver la plática"}</summary>
+                <form hidden={session?.kind === "exam"} className="flex gap-2 py-2" onSubmit={(e) => {
                   e.preventDefault();
                   const input = e.currentTarget.elements.namedItem("text") as HTMLInputElement;
                   const text = input.value.trim();

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Despliega Kai en Cloud Run con login de Google; la memoria vive en Firestore y Cloud Scheduler manda los recordatorios.
 # Solo entran OWNER y los correos de GUESTS (separados por coma). Los invitados comparten un tope aparte del de OWNER.
+# Sin GUESTS se conserva la lista que ya está en la nube; GUESTS="" la vacía a propósito.
 # Uso: PROJECT=mi-proyecto OWNER=yo@gmail.com GUESTS=alguien@gmail.com CLIENT_ID=xxx.apps.googleusercontent.com ./deploy.sh
 set -euo pipefail
 : "${PROJECT:?Falta PROJECT}" "${OWNER:?Falta OWNER (tu cuenta de Google)}" "${CLIENT_ID:?Falta CLIENT_ID (cliente OAuth web, no es secreto)}"
 REGION="${REGION:-us-central1}"
 SERVICE=kai
-ALLOWED="$OWNER${GUESTS:+,$GUESTS}"
 ZONE=America/Mexico_City
 SA="kai-app@${PROJECT}.iam.gserviceaccount.com"
 g() { gcloud --project="$PROJECT" --account="$OWNER" --quiet "$@"; }
@@ -36,6 +36,19 @@ NUMBER="$(g projects describe "$PROJECT" --format='value(projectNumber)')"
 URL="https://$SERVICE-$NUMBER.$REGION.run.app"
 CRON_SA="kai-cron@${PROJECT}.iam.gserviceaccount.com" # Sin permisos: solo identifica al programador ante la app.
 g iam service-accounts describe "$CRON_SA" >/dev/null 2>&1 || g iam service-accounts create kai-cron --display-name="Kai recordatorios"
+
+if [ -z "${GUESTS+x}" ]; then
+  GUESTS=""
+  # Si la consulta falla, el script se detiene: nunca se quita un acceso por un error de red.
+  EXISTS="$(g run services list --region="$REGION" --format='value(metadata.name)')"
+  if grep -qx "$SERVICE" <<<"$EXISTS"; then
+    CONFIG="$(g run services describe "$SERVICE" --region="$REGION" --format=json)"
+    GUESTS="$(node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).spec.template.spec.containers[0].env?.find((e) => e.name === "ALLOWED_EMAILS")?.value ?? ""' <<<"$CONFIG")"
+  fi
+fi
+ALLOWED="$(tr ', ' '\n\n' <<<"$OWNER,$GUESTS" | awk 'NF && !seen[tolower($0)]++' | paste -sd, -)"
+echo "Podrán entrar: $ALLOWED"
+[ -n "${DRY_RUN:-}" ] && exit 0
 
 # Una sola instancia: los turnos por cuenta y los topes de gasto se ordenan en memoria del proceso.
 deploy() {

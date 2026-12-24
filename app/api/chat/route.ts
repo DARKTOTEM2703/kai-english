@@ -1,8 +1,10 @@
 import type { Part } from "@google/genai";
-import { askKai, hasPrice, model, transcribeSounds } from "@/lib/gemini";
+import { askKai, gradeAnswer, hasPrice, model, transcribeSounds } from "@/lib/gemini";
 import { compare, type Verdict } from "@/lib/phonetics";
+import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
 import { exclusive } from "@/lib/db";
-import { addXp, charge, dueCards, load, guestsOver, publicState, save, schedule, spending, today, type Memory } from "@/lib/store";
+import { addXp, charge, dueCards, load, guestsOver, inDays, publicState, save, schedule, spending, today, type Memory } from "@/lib/store";
+import { EXAM, newExam, road, setLevel, taskOf } from "@/lib/levels";
 import { currentUser, unauthorized } from "@/lib/user";
 import { LESSONS, MAX_SECONDS, PASS_SCORE, TOPICS, XP, type Practice, type Reply, type Segment, type Session } from "@/lib/tutor";
 
@@ -17,16 +19,18 @@ type Input =
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 // Ambos tipos de contenido obligan a preflight CORS: otra web no puede gastar tu cuota.
-async function readInput(req: Request): Promise<Input | null> {
+async function readInput(req: Request): Promise<Input | "big" | null> {
   const type = req.headers.get("content-type") ?? "";
   if (type.startsWith("audio/wav")) {
-    if (Number(req.headers.get("content-length") ?? 0) > MAX_AUDIO) return null;
-    const buf = Buffer.from(await req.arrayBuffer());
-    if (buf.length <= 44 || buf.length > MAX_AUDIO || buf.toString("latin1", 0, 4) !== "RIFF") return null;
+    const buf = await readLimited(req, MAX_AUDIO);
+    if (!buf) return "big";
+    if (buf.length <= 44 || buf.toString("latin1", 0, 4) !== "RIFF") return null;
     return { type: "audio", data: buf.toString("base64") };
   }
   if (!type.startsWith("application/json")) return null;
-  const body = await req.json().catch(() => null);
+  const raw = await readLimited(req, SMALL);
+  if (!raw) return "big";
+  const body = parseJson(raw);
   if (body?.type === "skip") return { type: "skip" };
   if (body?.type === "text" && typeof body.text === "string") {
     const text = body.text.trim();
@@ -34,13 +38,20 @@ async function readInput(req: Request): Promise<Input | null> {
   }
   if (body?.type === "start") {
     const { kind, id } = body.session ?? {};
-    if (kind === "review") return { type: "start", session: { kind } };
+    if (kind === "review" || kind === "exam") return { type: "start", session: { kind } };
     const catalog = kind === "topic" ? TOPICS : kind === "lesson" ? LESSONS : null;
     if (catalog && typeof id === "string" && Object.hasOwn(catalog, id)) {
       return { type: "start", session: { kind, id } as Session };
     }
   }
   return null;
+}
+
+/** Casi sin volumen: ante el silencio la IA puede inventar una respuesta, así que no se le pregunta. */
+function silent(wav: string) {
+  const buf = Buffer.from(wav, "base64");
+  for (let i = 44; i + 1 < buf.length; i += 2) if (Math.abs(buf.readInt16LE(i)) > 330) return false;
+  return true;
 }
 
 /** Agrega sin duplicar y conserva lo más reciente. */
@@ -92,6 +103,7 @@ export async function POST(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
   const input = await readInput(req);
+  if (input === "big") return tooLarge();
   if (!input) return fail("Solicitud inválida.", 400);
   if (!process.env.GOOGLE_CLOUD_PROJECT) return fail("Falta GOOGLE_CLOUD_PROJECT en .env.local.", 500);
   if (!hasPrice()) return fail(`No tengo el precio de ${model()}; agrégalo en lib/gemini.ts.`, 500);
@@ -106,12 +118,17 @@ export async function POST(req: Request) {
     let verdict: Verdict | null = null;
     let passed = false;
     let xp = 0;
+    let exam: Reply["exam"] = null;
+    const wasReady = road(m, today())?.ready;
     const respond = async (lessonDone = false) => {
       const before = m.xp[today()] ?? 0;
       if (xp) addXp(m, xp);
       await save(user, m);
+      const next = road(m, today());
       return Response.json({
         xp,
+        exam,
+        ready: next?.ready && !next.retry && !wasReady ? next.to : null,
         goalMet: before < m.goal && before + xp >= m.goal,
         state: await publicState(user, m),
         score: verdict?.score ?? null,
@@ -129,9 +146,20 @@ export async function POST(req: Request) {
     };
     const offline = (err: unknown) => {
       console.error("[/api/chat]", err);
-      return abort("No pude contactar a Vertex AI. Revisa la terminal del servidor.");
+      return abort("No pude pensar la respuesta. Intenta de nuevo en un momento.");
     };
 
+    if (input.type === "start" && input.session.kind === "exam") {
+      const next = road(m, today());
+      if (!next) return fail("Ya estás en el último nivel.", 409);
+      if (next.retry) return fail("Mañana puedes volver a intentar el examen. Hoy practica un poco más.", 409);
+      const resumed = m.exam?.to === next.to;
+      if (!resumed) m.exam = newExam(next.to);
+      m.session = { kind: "exam", exchanges: 0 };
+      m.practice = null;
+      localTurn(m, [es(`${resumed ? "Seguimos con tu examen." : `Examen para subir a ${next.to}. Son ${EXAM.tasks} retos; con ${EXAM.pass} pasas. Contesta en inglés, con tus palabras.`} Reto ${m.exam!.results.length + 1}: ${taskOf(m.exam!).ask}`)]);
+      return respond();
+    }
     if (input.type === "start") {
       m.session = { ...input.session, exchanges: 0 };
       m.practice = null;
@@ -141,6 +169,52 @@ export async function POST(req: Request) {
       }
     }
     if (!m.session) return fail("Primero elige un tema o una lección.", 409);
+
+    if (m.session.kind === "exam") {
+      const e = m.exam;
+      if (!e) return fail("Este examen ya terminó.", 409);
+      if (input.type === "text") return fail("En el examen contesta con tu voz.", 409);
+      const task = taskOf(e);
+      let lead: Segment[] = [es("Sin problema, vamos con otro.")];
+      let ok = false;
+      if (input.type === "audio") {
+        const repeat = () => {
+          localTurn(m, [es(`No te escuché bien, este no cuenta. Va de nuevo: ${task.ask}`)]);
+          return respond();
+        };
+        if (silent(input.data)) return repeat();
+        let result;
+        try {
+          result = await gradeAnswer(e.to, task, input.data);
+        } catch (err) {
+          return offline(err);
+        }
+        await charge(user, m, result.usd);
+        const g = result.grade;
+        if (!g) return abort("Se me fue la onda. ¿Me lo repites?");
+        if (!g.heard.trim()) return repeat();
+        ok = g.ok;
+        m.turns.push({ role: "user", text: g.heard.trim() });
+        lead = ok ? [es(pick(["¡Bien!", "Eso es.", "Muy bien."]))] : [es(`${g.why} Podrías decir:`), en(g.better)];
+      }
+      e.results.push(ok);
+      if (e.results.length < e.tasks.length) {
+        localTurn(m, [...lead, es(`Reto ${e.results.length + 1}: ${taskOf(e).ask}`)]);
+        return respond();
+      }
+      const right = e.results.filter(Boolean).length;
+      exam = { passed: right >= EXAM.pass, right, total: EXAM.tasks, level: e.to };
+      m.exam = null;
+      if (exam.passed) {
+        setLevel(m, e.to);
+        xp += XP.exam;
+        localTurn(m, [...lead, es(`¡Pasaste con ${right} de ${EXAM.tasks}! Ya estás en ${e.to}. Desde ahora te voy a hablar un poco más en inglés.`)]);
+      } else {
+        m.examRetry = inDays(1);
+        localTurn(m, [...lead, es(`Sacaste ${right} de ${EXAM.tasks} y se necesitan ${EXAM.pass}. Vas bien: practicamos lo que faltó y mañana lo intentas otra vez.`)]);
+      }
+      return respond(true);
+    }
 
     const target = m.practice;
     let parts: Part[] = [];
@@ -226,6 +300,7 @@ export async function POST(req: Request) {
     const lesson = m.session.kind === "lesson" ? m.session.id : null;
     const lessonDone = lesson !== null && m.session.exchanges >= 4 && r.lessonDone;
     if (lessonDone) xp += XP.lesson;
+    if (lessonDone) m.lessonLevels[lesson] = m.level;
     if (lessonDone && !m.lessonsDone.includes(lesson)) m.lessonsDone.push(lesson);
     return respond(lessonDone);
   });

@@ -31,5 +31,5 @@ El gasto se estima con los tokens reportados y los precios en `lib/gemini.ts`: a
 
 ## Desplegar
 
-`PROJECT=... OWNER=... GUESTS=... CLIENT_ID=... ./deploy.sh` publica en Cloud Run. Solo entran `OWNER` y los correos de `GUESTS`.
+`PROJECT=... OWNER=... GUESTS=... CLIENT_ID=... ./deploy.sh` publica en Cloud Run. Solo entran `OWNER` y los correos de `GUESTS`; si omites `GUESTS`, se conserva la lista actual.
 `CLIENT_ID` es un cliente OAuth de tipo web con la URL del servicio como origen autorizado de JavaScript.

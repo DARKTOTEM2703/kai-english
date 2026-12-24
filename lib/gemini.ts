@@ -1,6 +1,6 @@
 import "server-only";
 import { GoogleGenAI, type GenerateContentResponseUsageMetadata, type Part, type ThinkingLevel } from "@google/genai";
-import { buildSystemPrompt, REPLY_SCHEMA } from "./prompt";
+import { buildSystemPrompt, EXAM_SCHEMA, examPrompt, REPLY_SCHEMA } from "./prompt";
 import type { Memory } from "./store";
 import type { Segment } from "./tutor";
 
@@ -93,4 +93,28 @@ export async function askKai(m: Memory, input: Part[]): Promise<{ reply: RawRepl
     // Respuesta cortada o vacía: se cobra igual y se reporta arriba.
   }
   return { reply, usd: cost(model(), res.usageMetadata) };
+}
+
+export type Grade = { heard: string; ok: boolean; better: string; why: string };
+
+export async function gradeAnswer(level: string, task: { ask: string; need: string }, wav: string): Promise<{ grade: Grade | null; usd: number }> {
+  const res = await getClient().models.generateContent({
+    model: model(),
+    contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: wav } }] }],
+    config: {
+      systemInstruction: examPrompt(level, task.ask, task.need),
+      temperature: 0,
+      maxOutputTokens: 400,
+      responseMimeType: "application/json",
+      responseJsonSchema: EXAM_SCHEMA,
+      thinkingConfig: { thinkingLevel: "MINIMAL" as ThinkingLevel },
+    },
+  });
+  let grade: Grade | null = null;
+  try {
+    grade = JSON.parse(res.text ?? "") as Grade;
+  } catch {
+    // Se cobra igual y se pide repetir.
+  }
+  return { grade, usd: cost(model(), res.usageMetadata) };
 }

@@ -87,15 +87,23 @@ export function speak(lines: Line[], level: Level, cloud: boolean, onEnd: (faile
   else speakLocal(lines, level, onEnd);
 }
 
+/** Repetir una frase no vuelve a pedirla; se vacía al cerrar la página. */
+const clipCache = new Map<string, Blob>();
+
 async function speakCloud(lines: Line[], level: Level, onEnd: (failed: boolean) => void) {
   const mine = turn;
   const audio = (player ??= new Audio());
   // Se piden todas a la vez para que no haya huecos entre idiomas.
   const clips = lines.map(async (line) => {
-    const q = new URLSearchParams({ lang: line.lang, text: line.text, voice: savedKai(), rate: String(rateOf(line, level)) });
-    const res = await fetch(`/api/voice?${q}`);
+    const body = JSON.stringify({ lang: line.lang, text: line.text, voice: savedKai(), rate: rateOf(line, level) });
+    const heard = clipCache.get(body);
+    if (heard) return heard;
+    const res = await fetch("/api/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body });
     if (!res.ok) throw new Error("voz no disponible");
-    return res.blob();
+    const blob = await res.blob();
+    clipCache.set(body, blob);
+    if (clipCache.size > 40) clipCache.delete(clipCache.keys().next().value!);
+    return blob;
   });
   clips.forEach((c) => c.catch(() => {}));
 

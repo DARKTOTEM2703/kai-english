@@ -10,7 +10,12 @@ import { GoogleAuth } from "google-auth-library";
 export type Kind = "users" | "shared";
 
 export const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), ".data");
-const cloud = () => process.env.STORE === "firestore";
+const cloud = () => {
+  if (process.env.STORE === "firestore") return true;
+  // El disco de Cloud Run se borra en cada reinicio.
+  if (process.env.K_SERVICE) throw new Error("Falta STORE=firestore");
+  return false;
+};
 
 /* ---------- Firestore (REST) ---------- */
 

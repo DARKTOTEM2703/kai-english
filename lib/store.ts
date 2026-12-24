@@ -1,12 +1,14 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { PushSubscription } from "web-push";
 import { exclusive, listDocs, readDoc, writeDoc } from "./db";
+import { EXAM, road, taskOf, type Exam } from "./levels";
 import { soundName } from "./phonetics";
 import { LEVELS, type AdminReport, type AppState, type Lesson, type Level, type Practice, type Session, type Teammate, type Turn } from "./tutor";
 import type { User } from "./user";
 
 /** Repaso espaciado (Leitner): cada acierto aleja la siguiente fecha. */
-export type Card = { phrase: string; ipa: string; hint: string; box: number; due: string };
+export type Card = { phrase: string; ipa: string; hint: string; box: number; due: string; level?: Level; recalled?: boolean };
 
 export type Memory = {
   level: Level;
@@ -21,6 +23,9 @@ export type Memory = {
   /** De -4 (le cuesta) a 4 (le queda fácil). */
   pace: number;
   lessonsDone: Lesson[];
+  lessonLevels: Partial<Record<Lesson, Level>>;
+  exam: Exam | null;
+  examRetry: string | null;
   name: string | null;
   /** Cómo quiere que le digan; manda sobre el nombre de Google. */
   nick: string | null;
@@ -48,6 +53,9 @@ export const empty = (): Memory => ({
   sounds: {},
   pace: 0,
   lessonsDone: [],
+  lessonLevels: {},
+  exam: null,
+  examRetry: null,
   name: null,
   nick: null,
   nickSay: null,
@@ -138,7 +146,7 @@ export async function charge(user: User, m: Memory, usd: number) {
 /* ---------- Adaptación ---------- */
 
 const DAYS = [1, 3, 7, 16, 35];
-const inDays = (n: number) => {
+export const inDays = (n: number) => {
   const d = new Date();
   d.setDate(d.getDate() + n);
   return today(d);
@@ -150,7 +158,9 @@ export function schedule(m: Memory, p: Practice, ok: boolean) {
   const old = m.cards.find(same);
   // Si costó varios intentos no avanza de caja: conviene verla pronto.
   const box = !ok ? 0 : old ? Math.min(old.box + (p.attempts < 2 ? 1 : 0), DAYS.length - 1) : 0;
-  const card = { phrase: p.phrase, ipa: p.ipa, hint: p.hint, box, due: inDays(DAYS[box]) };
+  // Solo cuenta como recordada si ya le tocaba repaso, es decir, otro día.
+  const recalled = ok && Boolean(old?.recalled || (old && old.due <= today() && p.attempts < 2));
+  const card: Card = { phrase: p.phrase, ipa: p.ipa, hint: p.hint, box, due: inDays(DAYS[box]), level: m.level, recalled };
   m.cards = [...m.cards.filter((c) => !same(c)), card].slice(-120);
 }
 
@@ -161,8 +171,7 @@ export const topSounds = (m: Memory) =>
   Object.entries(m.sounds).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => soundName(id));
 
 function suggest(m: Memory): Level | null {
-  if (Math.abs(m.pace) < 4) return null;
-  return LEVELS[LEVELS.indexOf(m.level) + Math.sign(m.pace)] ?? null;
+  return m.pace <= -4 ? (LEVELS[LEVELS.indexOf(m.level) - 1] ?? null) : null;
 }
 
 /* ---------- Voz HD ---------- */
@@ -216,8 +225,8 @@ function streak(m: Memory) {
 }
 
 const allowed = () => (process.env.ALLOWED_EMAILS ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean);
-/** Sin lista puede entrar cualquiera con cuenta de Google. */
-export const isAllowed = (email: string | null) => !allowed().length || (email !== null && allowed().includes(email.toLowerCase()));
+/** En la nube, sin lista no entra nadie. En la PC, sin lista entra cualquiera. */
+export const isAllowed = (email: string | null) => (!allowed().length && !process.env.K_SERVICE) || (email !== null && allowed().includes(email.toLowerCase()));
 
 /** El equipo solo existe con lista cerrada: así nadie ve el progreso de desconocidos. */
 export async function team(u: User): Promise<Teammate[]> {
@@ -238,6 +247,8 @@ export function reminder(m: Memory, others: Memory[]): { title: string; body: st
   const days = streak(m);
   const due = dueCards(m).length;
   const mate = others.find((o) => callName(o) && xpToday(o) >= o.goal);
+  const next = road(m, today());
+  if (next?.ready && !next.retry) return { title: `Ya puedes subir a ${next.to}`, body: `${hi}te falta el examen: son cinco retos hablados.` };
   if (xp > 0) return { title: "Ya casi llegas a tu meta", body: `${hi}te faltan ${m.goal - xp} puntos. Un ratito y listo.` };
   if (days >= 2) return { title: `Llevas ${days} días seguidos`, body: `${hi}con una plática corta la mantienes. ¿Cómo te fue hoy?` };
   if (mate) return { title: `${callName(mate)} ya practicó hoy`, body: `${hi}te toca. Te espero cuando quieras.` };
@@ -261,6 +272,9 @@ export async function adminReport(u: User): Promise<AdminReport> {
   };
 }
 
+/** Huella para que cada equipo se reconozca, sin mandar la dirección de los demás. */
+const deviceId = (endpoint: string) => createHash("sha256").update(endpoint).digest("hex").slice(0, 16);
+
 export async function publicState(u: User, m: Memory): Promise<AppState> {
   const { level, practice, turns, facts, weak, lessonsDone } = m;
   let session: Session | null = null;
@@ -274,11 +288,13 @@ export async function publicState(u: User, m: Memory): Promise<AppState> {
     due: dueCards(m).length,
     sounds: topSounds(m),
     suggest: suggest(m),
+    road: road(m, today()),
+    exam: m.exam && { number: m.exam.results.length + 1, total: EXAM.tasks, ask: taskOf(m.exam).ask },
     streak: streak(m),
     xp: xpToday(m),
     goal: m.goal,
     week: [6, 5, 4, 3, 2, 1, 0].map((i) => ({ day: shift(i), active: active(m, i) })),
-    push: m.push.length > 0,
+    push: m.push.map((s) => deviceId(s.endpoint)),
     remindHour: m.remindHour,
     name: callName(m),
     nick: m.nick,

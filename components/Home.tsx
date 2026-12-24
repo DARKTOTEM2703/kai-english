@@ -1,4 +1,5 @@
 import { LESSONS, TOPICS, type AppState, type Lesson, type Level, type Session, type Topic } from "@/lib/tutor";
+import Climb from "./Climb";
 import Face from "./Face";
 import Habit from "./Habit";
 import Icon from "./Icon";
@@ -20,6 +21,7 @@ function greeting(app: AppState) {
   const h = new Date().getHours();
   const name = app.name ? `, ${app.name}` : "";
   const hello = `¡${h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches"}${name}!`;
+  if (app.road?.ready && !app.road.retry) return `${hello} Ya puedes subir a ${app.road.to}. ¿Hacemos tu examen?`;
   if (app.due > 0) return `${hello} Tengo ${app.due === 1 ? "una frase tuya" : `${app.due} frases tuyas`} para repasar. ¿Le damos?`;
   if (app.turns.length) return `${hello} Qué gusto verte otra vez. ¿Seguimos platicando?`;
   return `${hello} Soy Kai. Platicamos en inglés y yo te ayudo en español, sin prisa.`;
@@ -46,6 +48,12 @@ export default function Home({
           <div className="orb hello text-[0.8rem]"><Face /></div>
           <p className="bubble max-w-md text-xl font-bold text-balance">{greeting(app)}</p>
           <div className="flex w-full max-w-md flex-col gap-3">
+            {app.road?.ready && !app.road.retry && (
+              <button type="button" onClick={() => onStart({ kind: "exam" })}
+                className="min-h-14 rounded-full bg-[#ffd84d] px-6 text-lg font-extrabold text-[#17263c] transition hover:shadow-lg active:scale-95">
+                Hacer mi examen de {app.road.to}
+              </button>
+            )}
             {app.due > 0 && (
               <button type="button" onClick={() => onStart({ kind: "review" })}
                 className="min-h-14 rounded-full bg-[#ffd84d] px-6 text-lg font-extrabold text-[#17263c] transition hover:shadow-lg active:scale-95">
@@ -65,7 +73,7 @@ export default function Home({
           )}
           {app.suggest && (
             <p className="flex flex-wrap items-center justify-center gap-3 font-semibold">
-              {app.suggest > app.level ? `Vas sobrado en ${app.level}. ¿Subimos a ${app.suggest}?` : `¿Bajamos a ${app.suggest} para agarrar confianza?`}
+              ¿Bajamos a {app.suggest} para agarrar confianza?
               <button type="button" onClick={() => onLevel(app.suggest!)} className="min-h-10 rounded-full border-2 border-kai px-4 font-bold">Cambiar</button>
             </p>
           )}
@@ -83,7 +91,8 @@ export default function Home({
             ))}
           </div>
         </section>
-        {!app.push && <Phone app={app} onState={onState} />}
+        {app.road && <Climb road={app.road} onStart={onStart} />}
+        <Phone app={app} onState={onState} hideWhenOn />
       </div>
 
       <div className="flex min-w-0 flex-col gap-8">

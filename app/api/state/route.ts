@@ -1,7 +1,9 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
+import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
 import { DATA_DIR, exclusive } from "@/lib/db";
 import { forget, load, publicState, readNick, save } from "@/lib/store";
+import { setLevel } from "@/lib/levels";
 import { currentUser, unauthorized } from "@/lib/user";
 import { GOALS, LEVELS, type Level } from "@/lib/tutor";
 
@@ -16,7 +18,9 @@ export async function GET(req: Request) {
 export async function PATCH(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
-  const body = await req.json().catch(() => null);
+  const raw = await readLimited(req, SMALL);
+  if (!raw) return tooLarge();
+  const body = parseJson(raw);
   const { level, goal, remindHour, nick, nickSay } = (body ?? {}) as Record<string, unknown>;
   const ok =
     (level === undefined || LEVELS.includes(level as Level)) &&
@@ -28,8 +32,7 @@ export async function PATCH(req: Request) {
   return exclusive(user.key, async () => {
     const m = await load(user);
     if (level !== undefined) {
-      m.level = level as Level;
-      m.pace = 0;
+      setLevel(m, level as Level);
     }
     if (nick !== undefined) m.nick = readNick(nick) ?? null;
     if (nickSay !== undefined) m.nickSay = readNick(nickSay) ?? null;

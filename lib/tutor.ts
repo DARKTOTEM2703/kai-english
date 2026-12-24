@@ -26,7 +26,18 @@ export const LESSONS = {
 } satisfies Record<string, Item>;
 export type Lesson = keyof typeof LESSONS;
 
-export type Session = { kind: "topic"; id: Topic } | { kind: "lesson"; id: Lesson } | { kind: "review" };
+export type Session = { kind: "topic"; id: Topic } | { kind: "lesson"; id: Lesson } | { kind: "review" } | { kind: "exam" };
+
+/** Avance hacia el siguiente nivel. */
+export type Road = {
+  to: Level;
+  steps: { label: string; have: number; need: number }[];
+  ready: boolean;
+  /** Las respuestas le están quedando fáciles. */
+  easy: boolean;
+  /** Fecha desde la que se puede repetir el examen. */
+  retry: string | null;
+};
 
 export type Segment = { lang: "en" | "es"; text: string };
 export type Issue = { word: string; tip: string };
@@ -51,15 +62,19 @@ export type AppState = {
   due: number;
   /** Sonidos que más fallas, del más al menos frecuente. */
   sounds: string[];
-  /** Sugerencia de cambio de nivel según cómo te va. */
+  /** Nivel más cómodo cuando el actual cuesta demasiado. */
   suggest: Level | null;
+  /** null en el último nivel. */
+  road: Road | null;
+  exam: { number: number; total: number; ask: string } | null;
   lessonsDone: Lesson[];
   streak: number;
   xp: number;
   goal: number;
   /** Últimos siete días, del más viejo a hoy. */
   week: { day: string; active: boolean }[];
-  push: boolean;
+  /** Huellas de los equipos con avisos activos. */
+  push: string[];
   remindHour: number;
   name: string | null;
   /** Nombre elegido en el perfil y cómo suena; null si aún no lo crea. */
@@ -82,12 +97,12 @@ export type AdminReport = {
   voiceLimit: number;
 };
 
-export type Reply = { state: AppState; score: number | null; issues: Issue[]; passed: boolean; lessonDone: boolean; xp: number; goalMet: boolean };
+export type Reply = { state: AppState; score: number | null; issues: Issue[]; passed: boolean; lessonDone: boolean; xp: number; goalMet: boolean; exam: { passed: boolean; right: number; total: number; level: Level } | null; ready: Level | null };
 
 export type Teammate = { name: string; me: boolean; xp: number; goal: number; streak: number };
 
 export const GOALS = { 15: "Tranqui", 30: "Normal", 60: "Con todo" } as const;
-export const XP = { turn: 2, phrase: 10, lesson: 20 };
+export const XP = { turn: 2, phrase: 10, lesson: 20, exam: 30 };
 
 /** Voces Chirp 3 HD: el mismo nombre existe en inglés y en español, así Kai suena como una sola persona. */
 export const VOICES = {

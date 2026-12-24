@@ -1,3 +1,4 @@
+import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
 import { exclusive } from "@/lib/db";
 import { notify, readSubscription, vapid } from "@/lib/push";
 import { load, publicState, save } from "@/lib/store";
@@ -11,7 +12,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
-  const sub = readSubscription(await req.json().catch(() => null));
+  const raw = await readLimited(req, SMALL);
+  if (!raw) return tooLarge();
+  const sub = readSubscription(parseJson(raw));
   if (!sub) return Response.json({ error: "Este navegador no es compatible con las notificaciones." }, { status: 400 });
   return exclusive(user.key, async () => {
     const m = await load(user);
@@ -23,12 +26,17 @@ export async function POST(req: Request) {
   });
 }
 
+/** Quita los avisos solo del equipo que lo pide. */
 export async function DELETE(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
+  const raw = await readLimited(req, SMALL);
+  if (!raw) return tooLarge();
+  const endpoint = parseJson(raw)?.endpoint;
+  if (typeof endpoint !== "string") return Response.json({ error: "Falta indicar el equipo." }, { status: 400 });
   return exclusive(user.key, async () => {
     const m = await load(user);
-    m.push = [];
+    m.push = m.push.filter((s) => s.endpoint !== endpoint);
     await save(user, m);
     return Response.json(await publicState(user, m));
   });

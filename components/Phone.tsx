@@ -17,7 +17,23 @@ if (typeof window !== "undefined") {
   });
 }
 
-export default function Phone({ app, onState }: { app: AppState; onState: (s: AppState) => void }) {
+async function thisDevice(): Promise<string | null> {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  const sub = await reg?.pushManager?.getSubscription();
+  if (!sub) return null;
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+}
+
+/** Los avisos se activan por equipo: tenerlos en la PC no impide activarlos en el celular. */
+export default function Phone({ app, onState, hideWhenOn }: { app: AppState; onState: (s: AppState) => void; hideWhenOn?: boolean }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  const devices = app.push.join();
+  useEffect(() => {
+    let live = true;
+    thisDevice().catch(() => null).then((id) => live && setOn(id !== null && devices.split(",").includes(id)));
+    return () => { live = false; };
+  }, [devices]);
   const [env, setEnv] = useState<{ push: boolean; ios: boolean; installed: boolean; canInstall: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -38,7 +54,7 @@ export default function Phone({ app, onState }: { app: AppState; onState: (s: Ap
       window.removeEventListener("appinstalled", update);
     };
   }, []);
-  if (!env) return null;
+  if (!env || on === null || (on && hideWhenOn)) return null;
 
   async function call(init: RequestInit, url = "/api/push") {
     const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
@@ -71,9 +87,11 @@ export default function Phone({ app, onState }: { app: AppState; onState: (s: Ap
   });
 
   const turnOff = () => run(async () => {
-    const reg = await navigator.serviceWorker.getRegistration();
-    await (await reg?.pushManager.getSubscription())?.unsubscribe();
-    onState(await call({ method: "DELETE" }));
+    const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+    if (!sub) return setOn(false);
+    const state = await call({ method: "DELETE", body: JSON.stringify({ endpoint: sub.endpoint }) });
+    await sub.unsubscribe();
+    onState(state);
   });
 
   const install = async () => {
@@ -87,14 +105,14 @@ export default function Phone({ app, onState }: { app: AppState; onState: (s: Ap
 
   return (
     <section className="flex flex-col gap-3 rounded-3xl bg-kai-soft p-5">
-      <h2 className="text-lg font-black">{app.push ? "Kai te avisa cada día" : "Que Kai te recuerde practicar"}</h2>
+      <h2 className="text-lg font-black">{on ? "Kai te avisa cada día" : "Que Kai te recuerde practicar"}</h2>
       {needsInstall ? (
         <p>En iPhone, toca <strong>Compartir</strong> y luego <strong>Agregar a inicio</strong>. Abre Kai desde ese ícono para activar los avisos.</p>
       ) : (
         <>
-          {!app.push && <p>Un solo aviso al día, y solo si no has llegado a tu meta.</p>}
+          {!on && <p>Un solo aviso al día, y solo si no has llegado a tu meta.</p>}
           <div className="flex flex-wrap items-center gap-3">
-            {app.push && (
+            {on && (
               <label className="flex items-center gap-2 font-bold">
                 A las
                 <select value={app.remindHour} disabled={busy} className="min-h-11 rounded-full border-2 border-line bg-card px-3"
@@ -103,9 +121,9 @@ export default function Phone({ app, onState }: { app: AppState; onState: (s: Ap
                 </select>
               </label>
             )}
-            <button type="button" disabled={busy} onClick={() => void (app.push ? turnOff() : turnOn())}
-              className={`${button} ${app.push ? "border-2 border-line bg-card" : "bg-kai text-white"}`}>
-              {app.push ? "Quitar avisos" : "Activar avisos"}
+            <button type="button" disabled={busy} onClick={() => void (on ? turnOff() : turnOn())}
+              className={`${button} ${on ? "border-2 border-line bg-card" : "bg-kai text-white"}`}>
+              {on ? "Quitar de este equipo" : "Activar avisos"}
             </button>
             {env.canInstall && !env.installed && (
               <button type="button" onClick={() => void install()} className={`${button} border-2 border-kai`}>Instalar la app</button>
