@@ -11,7 +11,8 @@ SA="kai-app@${PROJECT}.iam.gserviceaccount.com"
 g() { gcloud --project="$PROJECT" --account="$OWNER" --quiet "$@"; }
 
 g services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-  aiplatform.googleapis.com texttospeech.googleapis.com iap.googleapis.com storage.googleapis.com
+  aiplatform.googleapis.com texttospeech.googleapis.com iap.googleapis.com storage.googleapis.com \
+  cloudresourcemanager.googleapis.com
 
 g iam service-accounts describe "$SA" >/dev/null 2>&1 || g iam service-accounts create kai-app --display-name="Kai"
 for role in roles/aiplatform.user roles/serviceusage.serviceUsageConsumer; do
