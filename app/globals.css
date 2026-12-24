@@ -1,0 +1,156 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --paper: #e8f4fd;
+  --card: #ffffff;
+  --ink: #17263c;
+  --muted: #4d5f78;
+  --line: #c6dcec;
+  --kai: #0b7f6b;
+  --kai-soft: #d3f3e8;
+  --hot: #cf3f2e;
+  --sun: #ffe894;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #12203a;
+    --card: #1d2f50;
+    --ink: #f3f8ff;
+    --muted: #b4c4dc;
+    --line: #34496e;
+    --kai: #0e8a74;
+    --kai-soft: #17474f;
+    --hot: #cf3f2e;
+    --sun: #5a4a12;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-nunito), ui-rounded, system-ui, sans-serif;
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-kai: var(--kai);
+  --color-kai-soft: var(--kai-soft);
+  --color-hot: var(--hot);
+  --color-sun: var(--sun);
+}
+
+@layer base {
+  button,
+  summary,
+  select {
+    cursor: pointer;
+  }
+  :where(button, input, select, summary):focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  /* Medidas en em: el tamaño de Kai se cambia con font-size. --lvl (0 a 1) lo actualiza el micrófono. */
+  .orb {
+    --lvl: 0;
+    --orb: #17b897;
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    inline-size: 13em;
+    block-size: 12.2em;
+    border-radius: 48% 52% 50% 50% / 54% 54% 46% 46%;
+    background: radial-gradient(circle at 32% 24%, color-mix(in oklab, var(--orb) 55%, white), var(--orb) 64%);
+    user-select: none;
+    -webkit-user-select: none;
+    transition: scale 150ms ease-out;
+  }
+  button.orb { touch-action: none; } /* Mover el dedo no debe cortar la grabación. */
+  button.orb:hover { scale: 1.03; }
+  button.orb:active { scale: 0.96; }
+  .orb[data-status="listening"] { --orb: #ff7059; }
+  .orb::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--orb);
+    opacity: 0.22;
+    scale: calc(1.07 + var(--lvl) * 0.32);
+    transition: scale 80ms linear;
+  }
+  .orb .eyes { display: flex; gap: 2.3em; translate: 0 -0.7em; transition: translate 250ms ease-out; }
+  .orb .eyes i {
+    position: relative;
+    inline-size: 1.9em;
+    block-size: 2.5em;
+    border-radius: 50%;
+    background: #14233a;
+    transition: scale 200ms ease-out;
+  }
+  .orb .eyes i::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 0.35em;
+    inset-inline-start: 0.4em;
+    inline-size: 0.75em;
+    block-size: 0.75em;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .orb .cheeks {
+    position: absolute;
+    inset-block-start: 55%;
+    display: flex;
+    gap: 5.4em;
+  }
+  .orb .cheeks i { inline-size: 1.5em; block-size: 0.85em; border-radius: 50%; background: #ff9d9d; opacity: 0.75; }
+  .orb .mouth {
+    position: absolute;
+    inset-block-start: 57%;
+    inline-size: 2.5em;
+    block-size: 1.35em;
+    border-radius: 0.35em 0.35em 1.5em 1.5em;
+    background: #14233a;
+  }
+  .orb[data-status="listening"] .eyes i { scale: 1.15; }
+  .orb[data-status="listening"] .mouth { inline-size: 1.4em; border-radius: 50%; }
+  .orb[data-status="thinking"] .eyes { translate: 0.8em -1.4em; }
+  .orb[data-status="thinking"] .mouth { inline-size: 1.4em; block-size: 0.4em; border-radius: 1em; }
+
+  /* Globo de diálogo con la punta hacia Kai. */
+  .bubble {
+    position: relative;
+    border-radius: 1.75rem;
+    background: var(--card);
+    padding: 1.1rem 1.4rem;
+  }
+  .bubble::before {
+    content: "";
+    position: absolute;
+    inset-block-start: -0.55rem;
+    inset-inline-start: calc(50% - 0.7rem);
+    inline-size: 1.4rem;
+    block-size: 1.4rem;
+    rotate: 45deg;
+    border-radius: 0.3rem;
+    background: inherit;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .orb[data-status="speaking"] .mouth { animation: talk 380ms ease-in-out infinite alternate; }
+    .orb[data-status="thinking"] .eyes { animation: ponder 1.4s ease-in-out infinite alternate; }
+    .orb.hello { animation: hello 900ms ease-out; }
+    .orb.hello .eyes i { animation: blink 2.2s 1s 2; }
+    .rise { animation: rise 260ms ease-out; }
+  }
+}
+@keyframes talk { from { scale: 1 0.35; } to { scale: 0.85 1.2; } }
+@keyframes ponder { to { translate: -0.8em -1.4em; } }
+@keyframes rise { from { opacity: 0; translate: 0 0.5rem; } }
+@keyframes hello { 0% { translate: 0 1.5em; scale: 0.9; } 45% { translate: 0 -0.9em; rotate: -5deg; } 70% { rotate: 4deg; } }
+@keyframes blink { 0%, 92%, 100% { scale: 1; } 96% { scale: 1 0.08; } }

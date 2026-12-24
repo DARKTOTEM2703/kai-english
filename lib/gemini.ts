@@ -1,0 +1,96 @@
+import "server-only";
+import { GoogleGenAI, type GenerateContentResponseUsageMetadata, type Part, type ThinkingLevel } from "@google/genai";
+import { buildSystemPrompt, REPLY_SCHEMA } from "./prompt";
+import type { Memory } from "./store";
+import type { Segment } from "./tutor";
+
+/** USD por millón de tokens, endpoint global. Fuente: cloud.google.com/vertex-ai/generative-ai/pricing (24-dic-2026). */
+const PRICES: Record<string, { text: number; audio: number; output: number }> = {
+  "gemini-3.1-flash-lite": { text: 0.25, audio: 0.5, output: 1.5 },
+  "gemini-3.5-flash-lite": { text: 0.3, audio: 0.3, output: 2.5 },
+};
+
+export const model = () => process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
+/** Sin precio conocido no se puede respetar el límite de gasto, así que no se llama. */
+export const hasPrice = () => Object.hasOwn(PRICES, model());
+
+/** El único de los baratos que transcribió bien los sonidos en las pruebas. */
+const PHONETIC_MODEL = "gemini-3.5-flash-lite";
+
+const MAX_OUTPUT = 1500;
+const HISTORY = 12;
+
+function cost(name: string, u: GenerateContentResponseUsageMetadata | undefined) {
+  const p = PRICES[name];
+  // Sin datos de uso se cobra un turno caro: mejor contar de más que de menos.
+  if (!u) return (4000 * p.audio + MAX_OUTPUT * p.output) / 1e6;
+  const audio = u.promptTokensDetails?.find((d) => d.modality === "AUDIO")?.tokenCount ?? 0;
+  const text = (u.promptTokenCount ?? 0) - audio;
+  const output = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
+  return (text * p.text + audio * p.audio + output * p.output) / 1e6;
+}
+
+let client: GoogleGenAI | undefined;
+const getClient = () =>
+  (client ??= new GoogleGenAI({
+    enterprise: true, // Vertex AI; autentica con Application Default Credentials
+    project: process.env.GOOGLE_CLOUD_PROJECT,
+    location: process.env.GOOGLE_CLOUD_LOCATION || "global",
+    httpOptions: { timeout: 30_000 },
+  }));
+
+// A ciegas: si supiera qué frase esperar, "oiría" la versión correcta.
+const PHONETIC_PROMPT =
+  "Transcribe this clip phonetically. The speaker is an English learner who may mispronounce words, so the result may contain non-words. Do NOT autocorrect to the words that would make sense: write what the sounds really are. Output one line: every word in IPA.";
+
+export async function transcribeSounds(wav: string): Promise<{ ipa: string; usd: number }> {
+  const res = await getClient().models.generateContent({
+    model: PHONETIC_MODEL,
+    contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: wav } }, { text: PHONETIC_PROMPT }] }],
+    config: { temperature: 0, maxOutputTokens: 300, thinkingConfig: { thinkingLevel: "MINIMAL" as ThinkingLevel } },
+  });
+  return { ipa: (res.text ?? "").trim(), usd: cost(PHONETIC_MODEL, res.usageMetadata) };
+}
+
+export type RawReply = {
+  heard: string;
+  say: Segment[];
+  practice: { phrase: string; ipa: string; hint: string } | null;
+  tip: string | null;
+  remember: string[];
+  weak: string | null;
+  fit: "easy" | "right" | "hard";
+  lessonDone: boolean;
+};
+
+export async function askKai(m: Memory, input: Part[]): Promise<{ reply: RawReply | null; usd: number }> {
+  // Del pasado solo viaja texto: reenviar audios multiplicaría el costo.
+  const history = m.turns.slice(-HISTORY).map((t) => ({
+    role: t.role === "assistant" ? "model" : "user",
+    parts: [{ text: t.text }],
+  }));
+  if (history[0]?.role === "model") history.unshift({ role: "user", parts: [{ text: "(conversation so far)" }] });
+
+  const res = await getClient().models.generateContent({
+    model: model(),
+    contents: [...history, { role: "user", parts: input }],
+    config: {
+      systemInstruction: buildSystemPrompt(m),
+      maxOutputTokens: MAX_OUTPUT,
+      responseMimeType: "application/json",
+      responseJsonSchema: REPLY_SCHEMA,
+      thinkingConfig: { thinkingLevel: (process.env.GEMINI_THINKING_LEVEL || "MINIMAL") as ThinkingLevel },
+    },
+  });
+  if (process.env.LOG_USAGE) console.log("[usage]", JSON.stringify(res.usageMetadata));
+
+  let reply: RawReply | null = null;
+  try {
+    const parsed = JSON.parse(res.text ?? "") as RawReply;
+    parsed.say = parsed.say.filter((s) => s.text?.trim());
+    if (parsed.say.length) reply = parsed;
+  } catch {
+    // Respuesta cortada o vacía: se cobra igual y se reporta arriba.
+  }
+  return { reply, usd: cost(model(), res.usageMetadata) };
+}
