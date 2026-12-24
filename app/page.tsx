@@ -179,8 +179,9 @@ export default function Page() {
     void send({ type: "start", session });
   }
 
-  function patch(change: { level?: Level; goal?: number }) {
-    setApp((a) => a && { ...a, ...change });
+  function patch({ nick, ...rest }: { level?: Level; goal?: number; nick?: string }) {
+    const change = nick === undefined ? rest : { ...rest, nick };
+    setApp((a) => a && { ...a, ...rest });
     void refresh({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
   }
   const changeLevel = (level: Level) => patch({ level });
@@ -275,7 +276,7 @@ export default function Page() {
         {!active && (
           <>
             <Home app={app} onStart={start} onLevel={changeLevel} onState={setApp} />
-            <Settings app={app} onGoal={(goal) => patch({ goal })} onForget={() => void refresh({ method: "DELETE" })} />
+            <Settings app={app} onGoal={(goal) => patch({ goal })} onNick={(nick) => patch({ nick })} onForget={() => void refresh({ method: "DELETE" })} />
           </>
         )}
 

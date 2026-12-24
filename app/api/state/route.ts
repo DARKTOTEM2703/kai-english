@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { DATA_DIR, exclusive } from "@/lib/db";
-import { forget, load, publicState, save } from "@/lib/store";
+import { forget, load, publicState, readNick, save } from "@/lib/store";
 import { currentUser, unauthorized } from "@/lib/user";
 import { GOALS, LEVELS, type Level } from "@/lib/tutor";
 
@@ -17,9 +17,10 @@ export async function PATCH(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
   const body = await req.json().catch(() => null);
-  const { level, goal, remindHour } = (body ?? {}) as Record<string, unknown>;
+  const { level, goal, remindHour, nick } = (body ?? {}) as Record<string, unknown>;
   const ok =
     (level === undefined || LEVELS.includes(level as Level)) &&
+    (nick === undefined || readNick(nick) !== undefined) &&
     (goal === undefined || Object.keys(GOALS).includes(String(goal))) &&
     (remindHour === undefined || (Number.isInteger(remindHour) && Number(remindHour) >= 8 && Number(remindHour) <= 22));
   if (!ok) return Response.json({ error: "Valor inválido." }, { status: 400 });
@@ -29,6 +30,7 @@ export async function PATCH(req: Request) {
       m.level = level as Level;
       m.pace = 0;
     }
+    if (nick !== undefined) m.nick = readNick(nick) ?? null;
     if (goal !== undefined) m.goal = Number(goal);
     if (remindHour !== undefined) m.remindHour = Number(remindHour);
     await save(user, m);

@@ -9,7 +9,7 @@ const SAMPLE = {
   es: "Hola, soy Kai. ¿Qué cuentas hoy?",
 };
 
-export default function Settings({ app, onGoal, onForget }: { app: AppState; onGoal: (goal: number) => void; onForget: () => void }) {
+export default function Settings({ app, onGoal, onNick, onForget }: { app: AppState; onGoal: (goal: number) => void; onNick: (nick: string) => void; onForget: () => void }) {
   const [, refresh] = useState(0);
   const [ready, setReady] = useState(false);
 
@@ -34,6 +34,15 @@ export default function Settings({ app, onGoal, onForget }: { app: AppState; onG
             </button>
           </p>
         )}
+        <form className="flex flex-col gap-1 text-sm font-bold"
+          onSubmit={(e) => { e.preventDefault(); onNick(String(new FormData(e.currentTarget).get("nick") ?? "")); }}>
+          <label htmlFor="nick">¿Cómo quieres que te diga?</label>
+          <div className="flex gap-2">
+            <input key={app.name} id="nick" name="nick" defaultValue={app.name ?? ""} maxLength={24} autoComplete="nickname"
+              pattern="[\p{L}\p{M}\p{N} ._'’\-]*" title="Usa solo letras, números, espacios, puntos o guiones" className={field} />
+            <button className="min-h-11 shrink-0 rounded-full bg-kai px-5 text-white">Guardar</button>
+          </div>
+        </form>
         <label className="flex flex-col gap-1 text-sm font-bold">
           Meta diaria
           <select value={app.goal} className={field} onChange={(e) => onGoal(Number(e.target.value))}>

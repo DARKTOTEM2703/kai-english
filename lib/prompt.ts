@@ -52,6 +52,7 @@ export function buildSystemPrompt(m: Memory): string {
   } else if (s?.kind === "topic") {
     parts.push(`TOPIC: ${TOPICS[s.id].goal} If they drift to something else, follow them.`);
   }
+  if (m.nick) parts.push(`CALL THEM "${m.nick}" (use it now and then, not every turn), even if a remembered fact says another name.`);
   if (m.facts.length) parts.push(`YOU REMEMBER ABOUT THEM: ${m.facts.join("; ")}`);
   if (m.weak.length) parts.push(`THEIR WEAK POINTS: ${m.weak.join("; ")}`);
   const sounds = topSounds(m);

@@ -22,6 +22,8 @@ export type Memory = {
   pace: number;
   lessonsDone: Lesson[];
   name: string | null;
+  /** Cómo quiere que le digan; manda sobre el nombre de Google. */
+  nick: string | null;
   email: string | null;
   /** Puntos por día local y meta diaria. */
   xp: Record<string, number>;
@@ -45,6 +47,7 @@ export const empty = (): Memory => ({
   pace: 0,
   lessonsDone: [],
   name: null,
+  nick: null,
   email: null,
   xp: {},
   goal: 30,
@@ -65,9 +68,20 @@ export const forget = (m: Memory): Memory => ({
   level: m.level,
   usage: m.usage,
   goal: m.goal,
+  nick: m.nick,
   push: m.push,
   remindHour: m.remindHour,
 });
+
+export const callName = (m: Memory) => m.nick ?? m.name;
+
+/** Apodo limpio (vacío = quitarlo); undefined si no es válido. Solo letras, números y separadores: también va en el prompt. */
+export function readNick(x: unknown): string | null | undefined {
+  if (typeof x !== "string") return undefined;
+  const nick = x.trim().replace(/\s+/g, " ");
+  if (!nick) return null;
+  return /^[\p{L}\p{M}\p{N} ._'’-]{1,24}$/u.test(nick) ? nick : undefined;
+}
 
 /* ---------- Límites de gasto ---------- */
 
@@ -208,7 +222,7 @@ export async function team(u: User): Promise<Teammate[]> {
   return users
     .map(({ id, data }) => ({ id, m: { ...empty(), ...data } }))
     .filter(({ m }) => m.email && isAllowed(m.email))
-    .map(({ id, m }) => ({ name: m.name ?? "Sin nombre", me: id === u.key, xp: xpToday(m), goal: m.goal, streak: streak(m) }))
+    .map(({ id, m }) => ({ name: callName(m) ?? "Sin nombre", me: id === u.key, xp: xpToday(m), goal: m.goal, streak: streak(m) }))
     .sort((a, b) => Number(b.me) - Number(a.me));
 }
 
@@ -216,13 +230,13 @@ export async function team(u: User): Promise<Teammate[]> {
 export function reminder(m: Memory, others: Memory[]): { title: string; body: string } | null {
   const xp = xpToday(m);
   if (xp >= m.goal) return null;
-  const hi = m.name ? `${m.name}, ` : "";
+  const hi = callName(m) ? `${callName(m)}, ` : "";
   const days = streak(m);
   const due = dueCards(m).length;
-  const mate = others.find((o) => o.name && xpToday(o) >= o.goal);
+  const mate = others.find((o) => callName(o) && xpToday(o) >= o.goal);
   if (xp > 0) return { title: "Ya casi llegas a tu meta", body: `${hi}te faltan ${m.goal - xp} puntos. Un ratito y listo.` };
   if (days >= 2) return { title: `Llevas ${days} días seguidos`, body: `${hi}con una plática corta la mantienes. ¿Cómo te fue hoy?` };
-  if (mate) return { title: `${mate.name} ya practicó hoy`, body: `${hi}te toca. Te espero cuando quieras.` };
+  if (mate) return { title: `${callName(mate)} ya practicó hoy`, body: `${hi}te toca. Te espero cuando quieras.` };
   if (due > 0) return { title: "Repaso rápido", body: `${hi}tengo ${due === 1 ? "una frase tuya" : `${due} frases tuyas`} para hoy. Son dos minutos.` };
   return { title: "¿Platicamos un ratito?", body: `${hi}cuéntame algo de tu día en inglés, aunque sea poquito.` };
 }
@@ -246,7 +260,7 @@ export async function publicState(u: User, m: Memory): Promise<AppState> {
     week: [6, 5, 4, 3, 2, 1, 0].map((i) => ({ day: shift(i), active: active(m, i) })),
     push: m.push.length > 0,
     remindHour: m.remindHour,
-    name: u.name,
+    name: callName(m),
     cloudVoice: voiceOn() && ((await voiceUsage())[month()] ?? 0) < voiceCap(u),
     email: u.email,
     usage: spending(m),
