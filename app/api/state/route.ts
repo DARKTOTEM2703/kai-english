@@ -17,7 +17,7 @@ export async function PATCH(req: Request) {
   if (!user) return unauthorized();
   const body = await req.json().catch(() => null);
   if (!LEVELS.includes(body?.level)) return Response.json({ error: "Nivel inválido." }, { status: 400 });
-  return exclusive(async () => {
+  return exclusive(user.key, async () => {
     const m = await load(user);
     m.level = body.level as Level;
     m.pace = 0;
@@ -30,7 +30,7 @@ export async function PATCH(req: Request) {
 export async function DELETE(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
-  return exclusive(async () => {
+  return exclusive(user.key, async () => {
     const m = forget(await load(user));
     await rm(path.join(DATA_DIR, "voice", user.key), { recursive: true, force: true });
     await save(user, m);

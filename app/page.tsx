@@ -3,6 +3,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Face from "@/components/Face";
 import Home from "@/components/Home";
+import Icon from "@/components/Icon";
+import Login from "@/components/Login";
 import Settings from "@/components/Settings";
 import { Mic } from "@/lib/recorder";
 import { LESSONS, LEVEL_NAME, LEVELS, TOPICS, type AppState, type Level, type Reply, type Session } from "@/lib/tutor";
@@ -23,6 +25,7 @@ const usd = (n: number) => `$${n.toFixed(n < 0.1 ? 3 : 2)}`;
 
 export default function Page() {
   const [app, setApp] = useState<AppState | null>(null);
+  const [signIn, setSignIn] = useState<{ clientId: string | null } | null>(null);
   const [active, setActive] = useState(false);
   const [status, setStatusState] = useState<Status>("idle");
   const [last, setLast] = useState<Omit<Reply, "state"> | null>(null);
@@ -49,12 +52,14 @@ export default function Page() {
   async function refresh(init?: RequestInit) {
     try {
       const res = await fetch("/api/state", init);
+      if (res.status === 401) return setSignIn(await res.json());
       if (!res.ok) throw new Error();
+      setSignIn(null);
       const state = (await res.json()) as AppState;
       cloudRef.current = state.cloudVoice;
       setApp(state);
     } catch {
-      setNotice("No pude abrir la memoria de Kai. Recarga la página; si entraste con Google, quizá expiró tu sesión.");
+      setNotice("No pude abrir la memoria de Kai. Revisa tu conexión y recarga la página.");
     }
   }
 
@@ -98,7 +103,7 @@ export default function Page() {
       if (id !== run.current) return;
       setStatus("idle");
       // TypeError: se cayó la red o la sesión de Google expiró y el login no puede abrirse aquí.
-      setNotice(err instanceof TypeError ? "Se perdió la conexión o expiró tu sesión. Recarga la página." : (err instanceof Error && err.message) || "Algo falló. Intenta de nuevo.");
+      setNotice(err instanceof TypeError ? "Se perdió la conexión. Intenta de nuevo." : (err instanceof Error && err.message) || "Algo falló. Intenta de nuevo.");
     }
   }
 
@@ -227,6 +232,7 @@ export default function Page() {
   useEffect(() => { if (active) orb.current?.focus(); }, [active]);
   useEffect(() => () => { if (clip) URL.revokeObjectURL(clip); }, [clip]);
 
+  if (signIn) return <Login clientId={signIn.clientId} onDone={() => void refresh()} />;
   if (!app) {
     return <main className="grid min-h-dvh place-items-center p-6 text-center text-muted">{notice ?? "Despertando a Kai…"}</main>;
   }
@@ -238,7 +244,7 @@ export default function Page() {
   const title =
     session?.kind === "topic" ? TOPICS[session.id]
     : session?.kind === "lesson" ? LESSONS[session.id]
-    : { emoji: "🔁", label: "Repaso" };
+    : { label: "Repaso" };
 
   return (
     <div className={`mx-auto flex min-h-dvh flex-col gap-6 px-5 py-6 ${active ? "max-w-xl" : "max-w-5xl"}`}>
@@ -246,14 +252,14 @@ export default function Page() {
         {active ? (
           <>
             <button type="button" className={pill} onClick={leave}>← Terminar</button>
-            <h1 className="font-extrabold">{title.emoji} {title.label}</h1>
+            <h1 className="flex items-center gap-2 font-extrabold">{session && <Icon name={session.kind === "review" ? "review" : session.id} />}{title.label}</h1>
             <span className="text-sm font-bold text-muted">{app.level}</span>
           </>
         ) : (
           <>
             <h1 className="text-2xl font-black">Kai</h1>
             <div className="flex items-center gap-2">
-              {app.streak > 0 && <span className="shrink-0 whitespace-nowrap rounded-full bg-sun px-3 py-2 text-sm font-bold">🔥 {app.streak} {app.streak === 1 ? "día" : "días"}</span>}
+              {app.streak > 0 && <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-sun px-3 py-2 text-sm font-bold"><Icon name="streak" size={18} fill /> {app.streak} {app.streak === 1 ? "día" : "días"}</span>}
               <select aria-label="Tu nivel de inglés" value={app.level} onChange={(e) => changeLevel(e.target.value as Level)}
                 className="min-h-10 min-w-0 rounded-full border-2 border-line bg-card px-3 text-sm font-bold">
                 {LEVELS.map((l) => <option key={l} value={l}>{l} · {LEVEL_NAME[l]}</option>)}
@@ -314,7 +320,7 @@ export default function Page() {
                   <p className="text-center text-lg font-black text-kai dark:text-emerald-300">¡Te salió! {last.score}/100</p>
                 )}
                 {last?.lessonDone && (
-                  <p className="rounded-2xl bg-kai-soft px-4 py-3 text-center font-extrabold">{session?.kind === "review" ? "Repaso terminado 🎉" : "Lección terminada 🎉"}</p>
+                  <p className="flex items-center justify-center gap-2 rounded-2xl bg-kai-soft px-4 py-3 font-extrabold"><Icon name="party" /> {session?.kind === "review" ? "Repaso terminado" : "Lección terminada"}</p>
                 )}
 
                 {practice && (

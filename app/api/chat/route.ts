@@ -1,7 +1,7 @@
 import type { Part } from "@google/genai";
 import { askKai, hasPrice, model, transcribeSounds } from "@/lib/gemini";
 import { compare, type Verdict } from "@/lib/phonetics";
-import { charge, dueCards, exclusive, load, overTotal, publicState, save, schedule, spending, type Memory } from "@/lib/store";
+import { charge, dueCards, exclusive, load, guestsOver, publicState, save, schedule, spending, type Memory } from "@/lib/store";
 import { currentUser, unauthorized } from "@/lib/user";
 import { LESSONS, MAX_SECONDS, PASS_SCORE, TOPICS, type Practice, type Reply, type Segment, type Session } from "@/lib/tutor";
 
@@ -94,12 +94,12 @@ export async function POST(req: Request) {
   if (!process.env.GOOGLE_CLOUD_PROJECT) return fail("Falta GOOGLE_CLOUD_PROJECT en .env.local.", 500);
   if (!hasPrice()) return fail(`No tengo el precio de ${model()}; agrégalo en lib/gemini.ts.`, 500);
 
-  return exclusive(async () => {
+  return exclusive(user.key, async () => {
     const m = await load(user);
     const s = spending(m);
     if (s.dayUsd >= s.dayLimit) return fail("Llegaste al límite de hoy. Mañana seguimos; descansa la voz.", 429);
     if (s.monthUsd >= s.monthLimit) return fail("Llegaste al límite de gasto de este mes.", 429);
-    if (await overTotal()) return fail("Entre todas las cuentas se llegó al límite de este mes.", 429);
+    if (await guestsOver(user)) return fail("Este mes ya se usó todo el tiempo disponible para invitados. Kai vuelve el día 1.", 429);
 
     let verdict: Verdict | null = null;
     let passed = false;
@@ -152,7 +152,7 @@ export async function POST(req: Request) {
       } catch (err) {
         return offline(err);
       }
-      await charge(m, sounds.usd);
+      await charge(user, m, sounds.usd);
       const v = compare(target.phrase, target.ipa, sounds.ipa);
       if (process.env.LOG_USAGE) console.log("[sounds]", target.ipa, "|", sounds.ipa, "|", JSON.stringify(v));
       if (v.matches) {
@@ -199,7 +199,7 @@ export async function POST(req: Request) {
     } catch (err) {
       return offline(err);
     }
-    await charge(m, result.usd);
+    await charge(user, m, result.usd);
     const r = result.reply;
     if (!r) return abort("Se me fue la onda. ¿Me lo repites?");
 

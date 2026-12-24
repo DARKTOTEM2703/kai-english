@@ -2,27 +2,27 @@ export const LEVELS = ["A1", "A2", "B1", "B2", "C1"] as const;
 export type Level = (typeof LEVELS)[number];
 export const LEVEL_NAME: Record<Level, string> = { A1: "Empezando", A2: "Básico", B1: "Intermedio", B2: "Fluido", C1: "Avanzado" };
 
-type Item = { label: string; emoji: string; goal: string };
+type Item = { label: string; goal: string };
 
 export const TOPICS = {
-  casual: { label: "Mi día", emoji: "☕", goal: "Everyday life: food, plans, rest, small things that happened today." },
-  hobbies: { label: "Hobbies", emoji: "🎸", goal: "The user's hobbies and free time. Use what you remember about them." },
-  code: { label: "Programación", emoji: "💻", goal: "Programming: projects, languages, bugs, tools, what they are building and why." },
-  standup: { label: "Stand-up Dev", emoji: "📋", goal: "A relaxed dev stand-up: yesterday, today, blockers. You play a friendly teammate." },
-  games: { label: "Videojuegos", emoji: "🎮", goal: "Video games: what they play, genres, characters, what to play next." },
-  free: { label: "Sorpréndeme", emoji: "🎲", goal: "Pick a fun, concrete, unexpected subject connected to something you know about the user." },
+  casual: { label: "Mi día", goal: "Everyday life: food, plans, rest, small things that happened today." },
+  hobbies: { label: "Hobbies", goal: "The user's hobbies and free time. Use what you remember about them." },
+  code: { label: "Programación", goal: "Programming: projects, languages, bugs, tools, what they are building and why." },
+  standup: { label: "Stand-up Dev", goal: "A relaxed dev stand-up: yesterday, today, blockers. You play a friendly teammate." },
+  games: { label: "Videojuegos", goal: "Video games: what they play, genres, characters, what to play next." },
+  free: { label: "Sorpréndeme", goal: "Pick a fun, concrete, unexpected subject connected to something you know about the user." },
 } satisfies Record<string, Item>;
 export type Topic = keyof typeof TOPICS;
 
 export const LESSONS = {
-  intro: { label: "Preséntate", emoji: "👋", goal: "Introduce yourself: name, job, where you live, what you like. Include 'I am 30 years old' style ages (not 'I have')." },
-  past: { label: "Lo que hice ayer", emoji: "⏪", goal: "Simple past in speech: regular -ed sounds (/t/, /d/, /ɪd/) and common irregulars (went, did, fixed, made)." },
-  future: { label: "Planes", emoji: "📅", goal: "Talking about plans: going to, will, present continuous for plans." },
-  th: { label: "El sonido TH", emoji: "👅", goal: "Pronunciation of voiceless and voiced TH: think, three, things, this, that, the." },
-  vowels: { label: "Ship o sheep", emoji: "🐑", goal: "Pronunciation of short /ɪ/ vs long /iː/: ship/sheep, live/leave, sit/seat, bit/beat." },
-  bug: { label: "Explica un bug", emoji: "🐞", goal: "Explain a bug to a teammate: what happened, what you expected, how you fixed it." },
-  food: { label: "Pide comida", emoji: "🌮", goal: "Role-play ordering at a restaurant: I'd like, could I get, the check please. You play the waiter." },
-  interview: { label: "Entrevista", emoji: "🤝", goal: "Role-play a friendly job interview: experience, strengths, a project they are proud of." },
+  intro: { label: "Preséntate", goal: "Introduce yourself: name, job, where you live, what you like. Include 'I am 30 years old' style ages (not 'I have')." },
+  past: { label: "Lo que hice ayer", goal: "Simple past in speech: regular -ed sounds (/t/, /d/, /ɪd/) and common irregulars (went, did, fixed, made)." },
+  future: { label: "Planes", goal: "Talking about plans: going to, will, present continuous for plans." },
+  th: { label: "El sonido TH", goal: "Pronunciation of voiceless and voiced TH: think, three, things, this, that, the." },
+  vowels: { label: "Ship o sheep", goal: "Pronunciation of short /ɪ/ vs long /iː/: ship/sheep, live/leave, sit/seat, bit/beat." },
+  bug: { label: "Explica un bug", goal: "Explain a bug to a teammate: what happened, what you expected, how you fixed it." },
+  food: { label: "Pide comida", goal: "Role-play ordering at a restaurant: I'd like, could I get, the check please. You play the waiter." },
+  interview: { label: "Entrevista", goal: "Role-play a friendly job interview: experience, strengths, a project they are proud of." },
 } satisfies Record<string, Item>;
 export type Lesson = keyof typeof LESSONS;
 

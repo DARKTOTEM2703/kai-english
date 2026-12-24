@@ -26,10 +26,10 @@ Tus grabaciones no se guardan: se envían a Vertex AI para procesarse y se desca
 
 ## Límites
 
-`DAILY_LIMIT_USD` y `MONTHLY_LIMIT_USD` detienen las llamadas a Gemini por cuenta, y `TOTAL_MONTHLY_LIMIT_USD`, la suma de todas; `VOICE_MONTHLY_CHARS`, la voz HD.
+`DAILY_LIMIT_USD` y `MONTHLY_LIMIT_USD` detienen las llamadas a Gemini por cuenta, y `GUESTS_MONTHLY_LIMIT_USD`, la suma de invitados; `VOICE_MONTHLY_CHARS`, la voz HD.
 El gasto se estima con los tokens reportados y los precios en `lib/gemini.ts`: actualízalos si Google los cambia.
 
 ## Desplegar
 
-`PROJECT=... OWNER=... ./deploy.sh` publica en Cloud Run con acceso solo para `OWNER`.
-No la despliegues sin IAP: la app no tiene inicio de sesión propio.
+`PROJECT=... OWNER=... CLIENT_ID=... ./deploy.sh` publica en Cloud Run. Entra cualquiera con cuenta de Google.
+`CLIENT_ID` es un cliente OAuth de tipo web con la URL del servicio como origen autorizado de JavaScript.

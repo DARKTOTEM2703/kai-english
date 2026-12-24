@@ -1,5 +1,6 @@
 import { LESSONS, TOPICS, type AppState, type Lesson, type Level, type Session, type Topic } from "@/lib/tutor";
 import Face from "./Face";
+import Icon from "./Icon";
 
 // Colores fijos con texto oscuro: se ven igual de alegres en modo claro y oscuro.
 const TILE: Record<Topic, string> = {
@@ -64,7 +65,7 @@ export default function Home({
             {(Object.keys(TOPICS) as Topic[]).map((id) => (
               <button key={id} type="button" onClick={() => onStart({ kind: "topic", id })}
                 className={`flex min-h-24 flex-col items-start justify-center gap-1 rounded-3xl px-4 text-left font-extrabold text-[#17263c] transition hover:-translate-y-1 hover:shadow-lg active:scale-95 ${TILE[id]}`}>
-                <span aria-hidden className="text-3xl">{TOPICS[id].emoji}</span>
+                <Icon name={id} size={34} />
                 {TOPICS[id].label}
               </button>
             ))}
@@ -87,9 +88,9 @@ export default function Home({
                   className="group flex items-center gap-3 rounded-full pr-4 text-left font-extrabold transition active:scale-95">
                   <span aria-hidden
                     className={`grid size-16 shrink-0 place-items-center rounded-full text-2xl transition group-hover:scale-105 ${
-                      done ? "bg-kai text-white" : current ? "bg-[#ffd84d] ring-4 ring-kai" : "border-2 border-line bg-card"
+                      done ? "bg-kai text-white" : current ? "bg-[#ffd84d] text-[#17263c] ring-4 ring-kai" : "border-2 border-line bg-card"
                     }`}>
-                    {done ? "✓" : LESSONS[id].emoji}
+                    <Icon name={done ? "done" : id} size={30} fill={done} />
                   </span>
                   <span>
                     {LESSONS[id].label}

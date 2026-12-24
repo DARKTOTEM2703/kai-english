@@ -70,11 +70,12 @@ export const forget = (m: Memory): Memory => ({
   usage: m.usage,
 });
 
-// Una operación a la vez: evita perder escrituras o rebasar el límite con llamadas simultáneas.
-let chain: Promise<unknown> = Promise.resolve();
-export function exclusive<T>(fn: () => Promise<T>): Promise<T> {
-  const run = chain.then(fn, fn);
-  chain = run.catch(() => {});
+// Una operación a la vez por persona (y por archivo compartido): evita perder escrituras o rebasar límites.
+const chains = new Map<string, Promise<unknown>>();
+export function exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (chains.get(key) ?? Promise.resolve()).then(fn, fn);
+  const tail = run.catch(() => {}).finally(() => chains.get(key) === tail && chains.delete(key));
+  chains.set(key, tail);
   return run;
 }
 
@@ -108,19 +109,23 @@ export function spending(m: Memory) {
   return { dayUsd, dayLimit, monthUsd, monthLimit, turnsLeft: Math.floor(left / perTurn) };
 }
 
-/** Gasto por mes de todas las cuentas juntas. */
-const SPEND_FILE = path.join(DATA_DIR, "spend.json");
-const totalSpend = () => readJson<Record<string, number>>(SPEND_FILE, {});
+/** Gasto mensual de todos los invitados juntos. La cuenta dueña no cuenta aquí: su cuota queda reservada. */
+const GUESTS_FILE = path.join(DATA_DIR, "guests-spend.json");
+const guestSpend = () => readJson<Record<string, number>>(GUESTS_FILE, {});
 
-export const overTotal = async () => ((await totalSpend())[month()] ?? 0) >= limit("TOTAL_MONTHLY_LIMIT_USD", 2);
+export const guestsOver = async (u: User) =>
+  !u.owner && ((await guestSpend())[month()] ?? 0) >= limit("GUESTS_MONTHLY_LIMIT_USD", 1);
 
-/** Registra un cobro en la cuenta y en el total. Llamar dentro de exclusive(). */
-export async function charge(m: Memory, usd: number) {
+/** Registra un cobro en la cuenta y, si es de invitado, en el total de invitados. */
+export async function charge(user: User, m: Memory, usd: number) {
   const u = (m.usage[today()] ??= { usd: 0, calls: 0 });
   u.usd += usd;
   u.calls += 1;
-  const total = await totalSpend();
-  await writeJson(SPEND_FILE, { ...total, [month()]: (total[month()] ?? 0) + usd });
+  if (user.owner) return;
+  await exclusive("guests", async () => {
+    const total = await guestSpend();
+    await writeJson(GUESTS_FILE, { ...total, [month()]: (total[month()] ?? 0) + usd });
+  });
 }
 
 /* ---------- Adaptación ---------- */
@@ -163,15 +168,19 @@ const VOICE_FILE = path.join(DATA_DIR, "voice-usage.json");
 const voiceUsage = () => readJson<Record<string, number>>(VOICE_FILE, {});
 const voiceOn = () => process.env.CLOUD_VOICE === "1";
 
-/** Aparta cuota de voz; false si no alcanza. Llamar dentro de exclusive(). */
-export async function reserveVoice(chars: number): Promise<boolean> {
-  if (!voiceOn()) return false;
-  const used = await voiceUsage();
-  const total = (used[month()] ?? 0) + chars;
-  if (total > voiceLimit()) return false;
-  await writeJson(VOICE_FILE, { ...used, [month()]: total });
-  return true;
-}
+// Los invitados llegan hasta dos tercios; el resto queda para la cuenta dueña.
+const voiceCap = (u: User) => (u.owner ? voiceLimit() : Math.floor((voiceLimit() * 2) / 3));
+
+/** Aparta cuota de voz; false si no alcanza. */
+export const reserveVoice = (u: User, chars: number): Promise<boolean> =>
+  exclusive("voice", async () => {
+    if (!voiceOn()) return false;
+    const used = await voiceUsage();
+    const total = (used[month()] ?? 0) + chars;
+    if (total > voiceCap(u)) return false;
+    await writeJson(VOICE_FILE, { ...used, [month()]: total });
+    return true;
+  });
 
 function streak(m: Memory) {
   const d = new Date();
@@ -198,7 +207,7 @@ export async function publicState(u: User, m: Memory): Promise<AppState> {
     sounds: topSounds(m),
     suggest: suggest(m),
     streak: streak(m),
-    cloudVoice: voiceOn() && ((await voiceUsage())[month()] ?? 0) < voiceLimit(),
+    cloudVoice: voiceOn() && ((await voiceUsage())[month()] ?? 0) < voiceCap(u),
     email: u.email,
     usage: spending(m),
   };

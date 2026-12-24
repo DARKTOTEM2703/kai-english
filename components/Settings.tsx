@@ -28,8 +28,10 @@ export default function Settings({ app, onForget }: { app: AppState; onForget: (
         {app.email && (
           <p className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span>Entraste como <strong>{app.email}</strong></span>
-            {/* Ruta especial de IAP para cerrar la sesión. */}
-            <a href="/?gcp-iap-mode=CLEAR_LOGIN_COOKIE" className="grid min-h-10 place-items-center rounded-full border-2 border-line px-4 font-bold">Cambiar de cuenta</a>
+            <button type="button" className="min-h-10 rounded-full border-2 border-line px-4 font-bold"
+              onClick={() => void fetch("/api/session", { method: "DELETE" }).then(() => location.reload())}>
+              Cerrar sesión
+            </button>
           </p>
         )}
         {ready && app.cloudVoice && (
