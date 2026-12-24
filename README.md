@@ -26,7 +26,7 @@ Tus grabaciones no se guardan: se envían a Vertex AI para procesarse y se desca
 
 ## Límites
 
-`DAILY_LIMIT_USD` y `MONTHLY_LIMIT_USD` detienen las llamadas a Gemini; `VOICE_MONTHLY_CHARS`, la voz HD.
+`DAILY_LIMIT_USD` y `MONTHLY_LIMIT_USD` detienen las llamadas a Gemini por cuenta, y `TOTAL_MONTHLY_LIMIT_USD`, la suma de todas; `VOICE_MONTHLY_CHARS`, la voz HD.
 El gasto se estima con los tokens reportados y los precios en `lib/gemini.ts`: actualízalos si Google los cambia.
 
 ## Desplegar

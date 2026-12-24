@@ -1,7 +1,7 @@
 import type { Part } from "@google/genai";
 import { askKai, hasPrice, model, transcribeSounds } from "@/lib/gemini";
 import { compare, type Verdict } from "@/lib/phonetics";
-import { charge, dueCards, exclusive, load, publicState, save, schedule, spending, type Memory } from "@/lib/store";
+import { charge, dueCards, exclusive, load, overTotal, publicState, save, schedule, spending, type Memory } from "@/lib/store";
 import { currentUser, unauthorized } from "@/lib/user";
 import { LESSONS, MAX_SECONDS, PASS_SCORE, TOPICS, type Practice, type Reply, type Segment, type Session } from "@/lib/tutor";
 
@@ -99,6 +99,7 @@ export async function POST(req: Request) {
     const s = spending(m);
     if (s.dayUsd >= s.dayLimit) return fail("Llegaste al límite de hoy. Mañana seguimos; descansa la voz.", 429);
     if (s.monthUsd >= s.monthLimit) return fail("Llegaste al límite de gasto de este mes.", 429);
+    if (await overTotal()) return fail("Entre todas las cuentas se llegó al límite de este mes.", 429);
 
     let verdict: Verdict | null = null;
     let passed = false;
@@ -151,7 +152,7 @@ export async function POST(req: Request) {
       } catch (err) {
         return offline(err);
       }
-      charge(m, sounds.usd);
+      await charge(m, sounds.usd);
       const v = compare(target.phrase, target.ipa, sounds.ipa);
       if (process.env.LOG_USAGE) console.log("[sounds]", target.ipa, "|", sounds.ipa, "|", JSON.stringify(v));
       if (v.matches) {
@@ -198,7 +199,7 @@ export async function POST(req: Request) {
     } catch (err) {
       return offline(err);
     }
-    charge(m, result.usd);
+    await charge(m, result.usd);
     const r = result.reply;
     if (!r) return abort("Se me fue la onda. ¿Me lo repites?");
 

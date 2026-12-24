@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Despliega Kai en Cloud Run con login de Google (IAP): solo entra OWNER.
-# Para invitar a alguien, repite el último "g iap web add-iam-policy-binding" con su correo;
-# tendrá su propia memoria y sus propios límites de gasto.
-# Uso: PROJECT=mi-proyecto OWNER=yo@gmail.com ./deploy.sh
+# Despliega Kai en Cloud Run con login de Google (IAP): solo entran OWNER y GUESTS.
+# Cada cuenta tiene su propia memoria y su límite; TOTAL_MONTHLY_LIMIT_USD topa la suma de todas.
+# Uso: PROJECT=mi-proyecto OWNER=yo@gmail.com GUESTS="ana@gmail.com luis@gmail.com" ./deploy.sh
 set -euo pipefail
 : "${PROJECT:?Falta PROJECT}" "${OWNER:?Falta OWNER (la cuenta de Google que podrá entrar)}"
 REGION="${REGION:-us-central1}"
@@ -35,15 +34,26 @@ g storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount
 NUMBER="$(g projects describe "$PROJECT" --format='value(projectNumber)')"
 
 # Una sola instancia: la memoria es un archivo y no admite escrituras simultáneas.
-g run deploy "$SERVICE" --source=. --region="$REGION" --service-account="$SA" \
-  --build-service-account="projects/$PROJECT/serviceAccounts/$BUILD_SA" \
-  --no-allow-unauthenticated --iap --min-instances=0 --max-instances=1 --memory=512Mi --cpu=1 \
-  --add-volume="name=data,type=cloud-storage,bucket=$BUCKET,mount-options=uid=1000;gid=1000" \
-  --add-volume-mount="volume=data,mount-path=/data" \
-  --set-env-vars="DATA_DIR=/data,TZ=America/Mexico_City,GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,IAP_AUDIENCE=/projects/$NUMBER/locations/$REGION/services/$SERVICE,CLOUD_VOICE=1,DAILY_LIMIT_USD=0.10,MONTHLY_LIMIT_USD=1.00"
+deploy() {
+  g run deploy "$SERVICE" --source=. --region="$REGION" --service-account="$SA" \
+    --build-service-account="projects/$PROJECT/serviceAccounts/$BUILD_SA" \
+    --no-allow-unauthenticated --iap --min-instances=0 --max-instances=1 --memory=512Mi --cpu=1 \
+    --add-volume="name=data,type=cloud-storage,bucket=$BUCKET,mount-options=uid=1000;gid=1000" \
+    --add-volume-mount="volume=data,mount-path=/data" \
+    --set-env-vars="DATA_DIR=/data,TZ=America/Mexico_City,GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,IAP_AUDIENCE=/projects/$NUMBER/locations/$REGION/services/$SERVICE,CLOUD_VOICE=1,DAILY_LIMIT_USD=0.10,MONTHLY_LIMIT_USD=1.00,TOTAL_MONTHLY_LIMIT_USD=2.00"
+}
+# En un proyecto nuevo los permisos tardan unos minutos en aplicarse.
+for i in 1 2 3; do
+  deploy && break
+  [ "$i" = 3 ] && exit 1
+  echo "Reintentando en 60 s…"
+  sleep 60
+done
 
 g run services add-iam-policy-binding "$SERVICE" --region="$REGION" --role=roles/run.invoker \
   --member="serviceAccount:service-${NUMBER}@gcp-sa-iap.iam.gserviceaccount.com" >/dev/null
-g iap web add-iam-policy-binding --member="user:$OWNER" --role=roles/iap.httpsResourceAccessor \
+for email in "$OWNER" ${GUESTS:-}; do
+  g iap web add-iam-policy-binding --member="user:$email" --role=roles/iap.httpsResourceAccessor \
   --region="$REGION" --resource-type=cloud-run --service="$SERVICE" >/dev/null
+done
 g run services describe "$SERVICE" --region="$REGION" --format='value(status.url)'

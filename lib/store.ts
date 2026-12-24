@@ -108,10 +108,19 @@ export function spending(m: Memory) {
   return { dayUsd, dayLimit, monthUsd, monthLimit, turnsLeft: Math.floor(left / perTurn) };
 }
 
-export function charge(m: Memory, usd: number) {
+/** Gasto por mes de todas las cuentas juntas. */
+const SPEND_FILE = path.join(DATA_DIR, "spend.json");
+const totalSpend = () => readJson<Record<string, number>>(SPEND_FILE, {});
+
+export const overTotal = async () => ((await totalSpend())[month()] ?? 0) >= limit("TOTAL_MONTHLY_LIMIT_USD", 2);
+
+/** Registra un cobro en la cuenta y en el total. Llamar dentro de exclusive(). */
+export async function charge(m: Memory, usd: number) {
   const u = (m.usage[today()] ??= { usd: 0, calls: 0 });
   u.usd += usd;
   u.calls += 1;
+  const total = await totalSpend();
+  await writeJson(SPEND_FILE, { ...total, [month()]: (total[month()] ?? 0) + usd });
 }
 
 /* ---------- Adaptación ---------- */
