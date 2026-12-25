@@ -101,14 +101,38 @@ function diagnose(want: string, got: string, weak: boolean): SoundId | null {
   return !weak && distance(want, got) > 0.5 ? "word" : null;
 }
 
+/** "twɛntiθri" son dos palabras dichas de corrido: se separan para no dar por faltante la segunda. */
+function unglue(want: string[], got: string[]): string[] {
+  if (got.length >= want.length) return got;
+  return got.flatMap((g) => {
+    for (let i = 0; i + 1 < want.length; i++) {
+      const [a, b] = [want[i], want[i + 1]];
+      if (g.length <= Math.max(a.length, b.length) || distance(a + b, g) > 0.35) continue;
+      let seen = 0;
+      let cut = 0;
+      for (const [w, h] of phones(a + b, g)) {
+        if (w !== null && seen++ === a.length) break;
+        if (h !== null) cut++;
+      }
+      // La segunda palabra tiene que estar ahí de verdad, no solo parecerse el conjunto.
+      if (cut > 0 && cut < g.length && distance(b, g.slice(cut)) <= 0.5) return [g.slice(0, cut), g.slice(cut)];
+    }
+    return [g];
+  });
+}
+
 export type WordIssue = { word: string; sound: SoundId; tip: string };
 export type Verdict = { score: number; issues: WordIssue[]; matches: boolean };
+
+const CLEAR = new Set<SoundId>(["th", "v", "w", "sh", "z", "es"]);
+/** Sin un sonido concreto mal, el fallo puede ser de la transcripción y no de la persona: conviene oír otra vez. */
+export const unsure = (v: Verdict) => v.matches && !v.issues.some((i) => CLEAR.has(i.sound));
 
 /** matches=false: dijo otra cosa, no un intento de la frase. */
 export function compare(phrase: string, wantIpa: string, gotIpa: string): Verdict {
   const words = phrase.replace(/[^\p{L}\p{N}'’\s-]/gu, "").split(/[\s-]+/).filter(Boolean);
   const want = normalize(wantIpa);
-  const got = normalize(gotIpa);
+  const got = unglue(want, normalize(gotIpa));
   if (!got.length || !want.length) return { score: 0, issues: [], matches: false };
 
   const issues: WordIssue[] = [];

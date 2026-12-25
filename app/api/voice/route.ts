@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { GoogleAuth } from "google-auth-library";
 import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
+import { tooFast } from "@/lib/rate";
 import { reserveVoice } from "@/lib/store";
 import { VOICES } from "@/lib/tutor";
 import { readClip, saveClip } from "@/lib/voice-cache";
@@ -23,6 +24,8 @@ export async function POST(req: Request) {
 
   const user = await currentUser(req);
   if (!user) return unauthorized();
+  // Cada turno pide dos o tres audios; al rebasar, el cliente usa la voz del navegador.
+  if (tooFast(`voice:${user.key}`, 60)) return new Response(null, { status: 429 });
 
   const raw = await readLimited(req, SMALL);
   if (!raw) return tooLarge();

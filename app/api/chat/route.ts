@@ -1,8 +1,9 @@
 import type { Part } from "@google/genai";
-import { askKai, gradeAnswer, hasPrice, model, transcribeSounds, type RawReply } from "@/lib/gemini";
-import { compare, type Verdict } from "@/lib/phonetics";
+import { AiError, askKai, gradeAnswer, hasPrice, model, transcribeSounds, type RawReply } from "@/lib/gemini";
+import { compare, unsure, type Verdict } from "@/lib/phonetics";
 import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
 import { exclusive } from "@/lib/db";
+import { tooFast } from "@/lib/rate";
 import { addXp, charge, dueCards, load, guestsOver, inDays, publicState, save, schedule, spending, today, type Memory } from "@/lib/store";
 import { said } from "@/lib/quote";
 import { EXAM, newExam, road, setLevel, taskOf } from "@/lib/levels";
@@ -103,6 +104,7 @@ function nextReview(m: Memory, lead: string): boolean {
 export async function POST(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
+  if (tooFast(`chat:${user.key}`, 20)) return fail("Vas muy rápido. Espera un minuto y seguimos.", 429);
   const input = await readInput(req);
   if (input === "big") return tooLarge();
   if (!input) return fail("Solicitud inválida.", 400);
@@ -111,6 +113,7 @@ export async function POST(req: Request) {
 
   return exclusive(user.key, async () => {
     const m = await load(user);
+    const before = structuredClone(m);
     const s = spending(m);
     if (s.dayUsd >= s.dayLimit) return fail("Llegaste al límite de hoy. Mañana seguimos; descansa la voz.", 429);
     if (s.monthUsd >= s.monthLimit) return fail("Llegaste al límite de gasto de este mes.", 429);
@@ -122,7 +125,7 @@ export async function POST(req: Request) {
     let exam: Reply["exam"] = null;
     const wasReady = road(m, today())?.ready;
     const respond = async (lessonDone = false) => {
-      const before = m.xp[today()] ?? 0;
+      const had = m.xp[today()] ?? 0;
       if (xp) addXp(m, xp);
       await save(user, m);
       const next = road(m, today());
@@ -130,7 +133,7 @@ export async function POST(req: Request) {
         xp,
         exam,
         ready: next?.ready && !next.retry && !wasReady ? next.to : null,
-        goalMet: before < m.goal && before + xp >= m.goal,
+        goalMet: had < m.goal && had + xp >= m.goal,
         state: await publicState(user, m),
         score: verdict?.score ?? null,
         issues: verdict?.issues.slice(0, 3).map(({ word, tip }) => ({ word, tip })) ?? [],
@@ -138,15 +141,11 @@ export async function POST(req: Request) {
         lessonDone,
       } satisfies Reply);
     };
-    /** Guarda solo el gasto: la plática queda como estaba. */
-    const abort = async (message: string) => {
-      const before = await load(user);
-      before.usage = m.usage;
-      await save(user, before);
-      return fail(message, 502);
-    };
-    const offline = (err: unknown) => {
+    /** La plática queda como estaba; el gasto ya lo guardó charge. */
+    const abort = (message: string) => fail(message, 502);
+    const offline = async (err: unknown) => {
       console.error("[/api/chat]", err);
+      if (err instanceof AiError && err.usd) await charge(user, m, before, err.usd);
       return abort("No pude pensar la respuesta. Intenta de nuevo en un momento.");
     };
 
@@ -190,7 +189,7 @@ export async function POST(req: Request) {
         } catch (err) {
           return offline(err);
         }
-        await charge(user, m, result.usd);
+        await charge(user, m, before, result.usd);
         const g = result.grade;
         if (!g) return abort("Se me fue la onda. ¿Me lo repites?");
         if (!g.heard.trim()) return repeat();
@@ -233,15 +232,21 @@ export async function POST(req: Request) {
     }
 
     if (target && input.type === "audio") {
-      let sounds;
+      const listen = async () => {
+        const sounds = await transcribeSounds(input.data);
+        await charge(user, m, before, sounds.usd);
+        const heard = compare(target.phrase, target.ipa, sounds.ipa);
+        if (process.env.LOG_USAGE) console.log("[sounds]", target.ipa, "|", sounds.ipa, "|", JSON.stringify(heard));
+        return heard;
+      };
+      let v: Verdict;
       try {
-        sounds = await transcribeSounds(input.data);
+        v = await listen();
+        // La transcripción se equivoca al azar; un error real se repite.
+        if (v.score < passMark(target) && unsure(v)) v = await listen();
       } catch (err) {
         return offline(err);
       }
-      await charge(user, m, sounds.usd);
-      const v = compare(target.phrase, target.ipa, sounds.ipa);
-      if (process.env.LOG_USAGE) console.log("[sounds]", target.ipa, "|", sounds.ipa, "|", JSON.stringify(v));
       if (v.matches) {
         verdict = v;
         passed = v.score >= passMark(target);
@@ -294,12 +299,12 @@ export async function POST(req: Request) {
     let r: RawReply | null;
     try {
       const first = await askKai(m, parts);
-      await charge(user, m, first.usd);
+      await charge(user, m, before, first.usd);
       r = first.reply;
       if (r && input.type !== "start" && !passed && !grounded(r)) {
         console.warn("[cita] corrección sin prueba");
         const again = await askKai(m, [...parts, { text: "(Nothing to correct in this turn. Just answer what they said and keep the conversation going; quote empty, practice and tip null.)" }]);
-        await charge(user, m, again.usd);
+        await charge(user, m, before, again.usd);
         r = again.reply && { ...again.reply, practice: null, tip: null, weak: null };
       }
     } catch (err) {

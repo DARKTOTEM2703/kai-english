@@ -131,16 +131,23 @@ const guestSpend = () => readDoc<Record<string, number>>("shared", "guests-spend
 export const guestsOver = async (u: User) =>
   !u.owner && ((await guestSpend())[month()] ?? 0) >= limit("GUESTS_MONTHLY_LIMIT_USD", 1);
 
-/** Registra un cobro en la cuenta y, si es de invitado, en el total de invitados. */
-export async function charge(user: User, m: Memory, usd: number) {
+/**
+ * Registra un cobro en la cuenta y, si es de invitado, en el total de invitados.
+ * Se guarda en el momento, sobre la memoria previa al turno: si el turno falla después, el gasto ya cuenta.
+ * Debe llamarse dentro de exclusive(user.key).
+ */
+export async function charge(user: User, m: Memory, before: Memory, usd: number) {
   const u = (m.usage[today()] ??= { usd: 0, calls: 0 });
   u.usd += usd;
   u.calls += 1;
-  if (user.owner) return;
-  await exclusive("guests", async () => {
+  before.usage = m.usage;
+  const guests = async () => {
     const total = await guestSpend();
     await writeDoc("shared", "guests-spend", { ...total, [month()]: (total[month()] ?? 0) + usd });
-  });
+  };
+  // Si no se pudo guardar, el turno sigue: el gasto va también en el guardado final.
+  const saved = await Promise.allSettled([save(user, before), user.owner ? null : exclusive("guests", guests)]);
+  for (const s of saved) if (s.status === "rejected") console.error("[gasto sin guardar]", s.reason);
 }
 
 /* ---------- Adaptación ---------- */

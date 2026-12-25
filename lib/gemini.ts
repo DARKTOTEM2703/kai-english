@@ -1,5 +1,5 @@
 import "server-only";
-import { GoogleGenAI, type GenerateContentResponseUsageMetadata, type Part, type ThinkingLevel } from "@google/genai";
+import { ApiError, GoogleGenAI, type GenerateContentParameters, type GenerateContentResponseUsageMetadata, type Part, type ThinkingLevel } from "@google/genai";
 import { buildSystemPrompt, EXAM_SCHEMA, examPrompt, REPLY_SCHEMA } from "./prompt";
 import type { Memory } from "./store";
 import type { Segment } from "./tutor";
@@ -42,12 +42,37 @@ const getClient = () =>
     httpOptions: { timeout: 30_000 },
   }));
 
+/** Falla de la IA con lo que pudo haber costado. */
+export class AiError extends Error {
+  constructor(readonly usd: number, cause: unknown) {
+    super("Falló la llamada a la IA", { cause });
+  }
+}
+
+// Fallas en las que la solicitud ni siquiera llegó a Google.
+const UNSENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
+
+function reachedGoogle(err: unknown) {
+  for (let e = err; e instanceof Error; e = e.cause) if (UNSENT.has((e as NodeJS.ErrnoException).code ?? "")) return false;
+  return true;
+}
+
+async function generate(params: GenerateContentParameters) {
+  try {
+    return await getClient().models.generateContent(params);
+  } catch (err) {
+    // Google solo cobra respuestas 200. Si se cortó la espera no se sabe, así que se cuenta un turno caro.
+    const free = err instanceof ApiError || !reachedGoogle(err);
+    throw new AiError(free ? 0 : cost(params.model, undefined), err);
+  }
+}
+
 // A ciegas: si supiera qué frase esperar, "oiría" la versión correcta.
 const PHONETIC_PROMPT =
-  "Transcribe this clip phonetically. The speaker is an English learner who may mispronounce words, so the result may contain non-words. Do NOT autocorrect to the words that would make sense: write what the sounds really are. Output one line: every word in IPA.";
+  "Transcribe this clip phonetically. The speaker is an English learner who may mispronounce words, so the result may contain non-words. Do NOT autocorrect to the words that would make sense: write what the sounds really are. Output one line: every word in IPA. Include every single word, even short, fast or repeated-sounding ones and each part of a number (two spoken words are two IPA words). Never skip a word and never add one that was not spoken.";
 
 export async function transcribeSounds(wav: string): Promise<{ ipa: string; usd: number }> {
-  const res = await getClient().models.generateContent({
+  const res = await generate({
     model: PHONETIC_MODEL,
     contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: wav } }, { text: PHONETIC_PROMPT }] }],
     config: { temperature: 0, maxOutputTokens: 300, thinkingConfig: { thinkingLevel: "MINIMAL" as ThinkingLevel } },
@@ -76,7 +101,7 @@ export async function askKai(m: Memory, input: Part[]): Promise<{ reply: RawRepl
   }));
   if (history[0]?.role === "model") history.unshift({ role: "user", parts: [{ text: "(conversation so far)" }] });
 
-  const res = await getClient().models.generateContent({
+  const res = await generate({
     model: model(),
     contents: [...history, { role: "user", parts: input }],
     config: {
@@ -104,7 +129,7 @@ export async function askKai(m: Memory, input: Part[]): Promise<{ reply: RawRepl
 export type Grade = { heard: string; quote: string; ok: boolean; better: string; why: string };
 
 export async function gradeAnswer(level: string, task: { ask: string; need: string }, wav: string): Promise<{ grade: Grade | null; usd: number }> {
-  const res = await getClient().models.generateContent({
+  const res = await generate({
     model: model(),
     contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: wav } }] }],
     config: {
