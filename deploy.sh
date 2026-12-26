@@ -2,7 +2,7 @@
 # Despliega Kai en Cloud Run con login de Google; la memoria vive en Firestore y Cloud Scheduler manda los recordatorios.
 # Solo entran OWNER y los correos de GUESTS (separados por coma). Los invitados comparten un tope aparte del de OWNER.
 # OPEN=1 deja entrar a cualquier cuenta de Google (dentro del tope de invitados) y OPEN=0 vuelve a cerrar; sin OPEN queda como estaba.
-# Sin GUESTS se conserva la lista que ya está en la nube; GUESTS="" la vacía a propósito.
+# Sin GUESTS o CLIENT_ID se conservan los que ya están en la nube; GUESTS="" vacía la lista a propósito.
 # Uso: PROJECT=mi-proyecto OWNER=yo@gmail.com GUESTS=alguien@gmail.com CLIENT_ID=xxx.apps.googleusercontent.com ./deploy.sh
 # Los datos también pueden ir en .env.deploy (ver .env.deploy.example); lo que escribas en el comando manda.
 set -euo pipefail
@@ -14,7 +14,7 @@ if [ -f .env.deploy ]; then
     [ -n "$v" ] && [ -z "${!k+x}" ] && export "$k=$v"
   done < .env.deploy
 fi
-: "${PROJECT:?Falta PROJECT}" "${OWNER:?Falta OWNER (tu cuenta de Google)}" "${CLIENT_ID:?Falta CLIENT_ID (cliente OAuth web, no es secreto)}"
+: "${PROJECT:?Falta PROJECT}" "${OWNER:?Falta OWNER (tu cuenta de Google)}"
 REGION="${REGION:-us-central1}"
 SERVICE=kai
 ZONE=America/Mexico_City
@@ -47,15 +47,17 @@ URL="https://$SERVICE-$NUMBER.$REGION.run.app"
 CRON_SA="kai-cron@${PROJECT}.iam.gserviceaccount.com" # Sin permisos: solo identifica al programador ante la app.
 g iam service-accounts describe "$CRON_SA" >/dev/null 2>&1 || g iam service-accounts create kai-cron --display-name="Kai recordatorios"
 
-if [ -z "${GUESTS+x}" ]; then
-  GUESTS=""
-  # Si la consulta falla, el script se detiene: nunca se quita un acceso por un error de red.
-  EXISTS="$(g run services list --region="$REGION" --format='value(metadata.name)')"
-  if grep -qx "$SERVICE" <<<"$EXISTS"; then
-    CONFIG="$(g run services describe "$SERVICE" --region="$REGION" --format=json)"
-    GUESTS="$(node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).spec.template.spec.containers[0].env?.find((e) => e.name === "ALLOWED_EMAILS")?.value ?? ""' <<<"$CONFIG")"
-  fi
+# Lo que no se indica se toma de la versión publicada.
+# Si la consulta falla, el script se detiene: nunca se quita un acceso por un error de red.
+CONFIG='{}'
+EXISTS="$(g run services list --region="$REGION" --format='value(metadata.name)')"
+if grep -qx "$SERVICE" <<<"$EXISTS"; then
+  CONFIG="$(g run services describe "$SERVICE" --region="$REGION" --format=json)"
 fi
+live() { node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).spec?.template.spec.containers[0].env?.find((e) => e.name === process.argv[1])?.value ?? ""' "$1" <<<"$CONFIG"; }
+[ -n "${GUESTS+x}" ] || GUESTS="$(live ALLOWED_EMAILS)"
+[ -n "${CLIENT_ID:-}" ] || CLIENT_ID="$(live GOOGLE_CLIENT_ID)"
+: "${CLIENT_ID:?Falta CLIENT_ID (cliente OAuth web, no es secreto)}"
 ALLOWED="$(tr ', ' '\n\n' <<<"$OWNER,$GUESTS" | awk 'NF && !seen[tolower($0)]++' | paste -sd, -)"
 case "${OPEN:-}" in
   1) ALLOWED="$(tr ',' '\n' <<<"$ALLOWED" | awk '$0 != "*"' | paste -sd, -),*" ;;
