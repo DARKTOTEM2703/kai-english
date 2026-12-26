@@ -232,16 +232,19 @@ function streak(m: Memory) {
 }
 
 const allowed = () => (process.env.ALLOWED_EMAILS ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean);
-/** En la nube, sin lista no entra nadie. En la PC, sin lista entra cualquiera. */
-export const isAllowed = (email: string | null) => (!allowed().length && !process.env.K_SERVICE) || (email !== null && allowed().includes(email.toLowerCase()));
+/** Está en la lista por su correo, no por acceso abierto. */
+export const isListed = (email: string | null) => email !== null && allowed().includes(email.toLowerCase());
+/** Un "*" en la lista abre la app a cualquier cuenta de Google. En la nube, sin lista no entra nadie; en la PC entra cualquiera. */
+export const isAllowed = (email: string | null) =>
+  (!allowed().length && !process.env.K_SERVICE) || (email !== null && allowed().includes("*")) || isListed(email);
 
-/** El equipo solo existe con lista cerrada: así nadie ve el progreso de desconocidos. */
+/** El equipo son solo los correos de la lista: así nadie ve el progreso de desconocidos. */
 export async function team(u: User): Promise<Teammate[]> {
-  if (allowed().length < 2) return [];
+  if (!isListed(u.email)) return [];
   const users = await listDocs<Partial<Memory>>("users");
   return users
     .map(({ id, data }) => ({ id, m: { ...empty(), ...data } }))
-    .filter(({ m }) => m.email && isAllowed(m.email))
+    .filter(({ m }) => isListed(m.email))
     .map(({ id, m }) => ({ name: callName(m) ?? "Sin nombre", me: id === u.key, xp: xpToday(m), goal: m.goal, streak: streak(m) }))
     .sort((a, b) => Number(b.me) - Number(a.me));
 }

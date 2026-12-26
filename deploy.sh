@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Despliega Kai en Cloud Run con login de Google; la memoria vive en Firestore y Cloud Scheduler manda los recordatorios.
 # Solo entran OWNER y los correos de GUESTS (separados por coma). Los invitados comparten un tope aparte del de OWNER.
+# OPEN=1 deja entrar a cualquier cuenta de Google (dentro del tope de invitados) y OPEN=0 vuelve a cerrar; sin OPEN queda como estaba.
 # Sin GUESTS se conserva la lista que ya está en la nube; GUESTS="" la vacía a propósito.
 # Uso: PROJECT=mi-proyecto OWNER=yo@gmail.com GUESTS=alguien@gmail.com CLIENT_ID=xxx.apps.googleusercontent.com ./deploy.sh
 set -euo pipefail
@@ -47,7 +48,12 @@ if [ -z "${GUESTS+x}" ]; then
   fi
 fi
 ALLOWED="$(tr ', ' '\n\n' <<<"$OWNER,$GUESTS" | awk 'NF && !seen[tolower($0)]++' | paste -sd, -)"
+case "${OPEN:-}" in
+  1) ALLOWED="$(tr ',' '\n' <<<"$ALLOWED" | awk '$0 != "*"' | paste -sd, -),*" ;;
+  0) ALLOWED="$(tr ',' '\n' <<<"$ALLOWED" | awk '$0 != "*"' | paste -sd, -)" ;;
+esac
 echo "Podrán entrar: $ALLOWED"
+[[ ",$ALLOWED," == *",*,"* ]] && echo "Acceso abierto: entra cualquier cuenta de Google."
 [ -n "${DRY_RUN:-}" ] && exit 0
 
 # Una sola instancia: los turnos por cuenta y los topes de gasto se ordenan en memoria del proceso.

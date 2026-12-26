@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { isIOS, isInstalled } from "@/lib/device";
+import { isInApp, isIOS, isInstalled, openOutside } from "@/lib/device";
 import Face from "./Face";
 
 type Gsi = {
@@ -57,6 +57,7 @@ export default function Login({ clientId, onDone }: { clientId: string | null; o
         <h1 className="text-2xl font-black">¡Hola! Soy Kai</h1>
         <p className="mt-1 text-lg font-semibold">Platicamos en inglés y yo te ayudo en español, sin prisa.</p>
       </div>
+      {isInApp() && <p className="rounded-2xl bg-sun px-4 py-3 font-semibold">{openOutside()}</p>}
       <div ref={slot} className="grid min-h-11 place-items-center [color-scheme:light]" />
       {error && <p role="alert" className="rounded-2xl bg-sun px-4 py-3 font-semibold">{error}</p>}
       <p className="text-sm text-muted">

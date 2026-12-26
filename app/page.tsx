@@ -7,6 +7,7 @@ import Home from "@/components/Home";
 import Icon from "@/components/Icon";
 import Login from "@/components/Login";
 import Settings from "@/components/Settings";
+import { micHelp } from "@/lib/device";
 import { Mic } from "@/lib/recorder";
 import { LESSONS, LEVEL_NAME, LEVELS, TOPICS, type AppState, type Level, type Reply, type Session } from "@/lib/tutor";
 import { primeVoice, setNameSound, speak, stopVoice, type Line } from "@/lib/voice";
@@ -121,27 +122,27 @@ export default function Page() {
     setNotice(null);
     setStatus("listening");
     const m = (mic.current ??= new Mic());
+    // Si el permiso sigue pendiente, "Te escucho" confunde: se explica qué falta.
+    const asking = setTimeout(() => {
+      if (id === run.current && statusRef.current === "listening") setNotice("Falta tu permiso: elige Permitir cuando te pregunten por el micrófono.");
+    }, 1200);
     try {
       if (!(await m.open())) return;
-    } catch (err) {
-      if (id !== run.current) return;
-      const name = err instanceof DOMException ? err.name : "";
-      setStatus("idle");
-      setNotice(
-        name === "NotAllowedError"
-          ? "El micrófono está bloqueado. Permítelo en el ícono junto a la dirección de la página."
-          : name === "NotFoundError"
-            ? "No encontré un micrófono conectado."
-            : "No pude abrir el micrófono.",
+      clearTimeout(asking);
+      if (id !== run.current || statusRef.current !== "listening") return;
+      setNotice(null);
+      m.start(
+        (level) => orb.current?.style.setProperty("--lvl", level.toFixed(2)),
+        () => auto.current,
+        () => void finish(),
       );
-      return;
+    } catch (err) {
+      if (id !== run.current || statusRef.current !== "listening") return;
+      setStatus("idle");
+      setNotice(micHelp(err instanceof DOMException ? err.name : ""));
+    } finally {
+      clearTimeout(asking);
     }
-    if (id !== run.current || statusRef.current !== "listening") return;
-    m.start(
-      (level) => orb.current?.style.setProperty("--lvl", level.toFixed(2)),
-      () => auto.current,
-      () => void finish(),
-    );
   }
 
   async function finish() {
@@ -173,7 +174,8 @@ export default function Page() {
     const held = Date.now() - downAt.current;
     downAt.current = 0;
     if (statusRef.current !== "listening") return;
-    if (held < TAP_MS) auto.current = true;
+    // El aviso de permiso interrumpe el toque: al aceptarlo se graba hasta que termine de hablar.
+    if (held < TAP_MS || !mic.current?.recording) auto.current = true;
     else void finish();
   }
 
@@ -183,6 +185,8 @@ export default function Page() {
     setLast(null);
     setClip(null);
     setActive(true);
+    // El permiso se pide aquí, dentro del toque; si falla, listen() explica qué hacer.
+    void (mic.current ??= new Mic()).open().catch(() => {});
     void send({ type: "start", session });
   }
 

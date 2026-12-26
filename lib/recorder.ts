@@ -19,16 +19,27 @@ export class Mic {
   private timer?: ReturnType<typeof setInterval>;
   /** Cambia al cerrar o reabrir: descarta un permiso que llega tarde. */
   private gen = 0;
+  private opening?: Promise<boolean>;
 
   get recording() {
     return this.rec?.state === "recording";
   }
 
   /** false si se cerró mientras se pedía permiso: el micrófono queda apagado. */
-  async open(): Promise<boolean> {
-    if (this.stream?.getAudioTracks()[0]?.readyState === "live") return true;
+  open(): Promise<boolean> {
+    if (this.stream?.getAudioTracks()[0]?.readyState === "live") return Promise.resolve(true);
+    if (this.opening) return this.opening; // Un solo aviso de permiso a la vez.
     this.close();
+    const opening = this.request().finally(() => {
+      if (this.opening === opening) this.opening = undefined;
+    });
+    return (this.opening = opening);
+  }
+
+  private async request(): Promise<boolean> {
     const mine = this.gen;
+    // Los navegadores dentro de otras apps pueden no tener micrófono.
+    if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("Sin acceso al micrófono", "NotSupportedError");
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
@@ -104,6 +115,7 @@ export class Mic {
 
   close() {
     this.gen++;
+    this.opening = undefined;
     this.cancel();
     this.stream?.getTracks().forEach((t) => t.stop());
     void this.ctx?.close();
