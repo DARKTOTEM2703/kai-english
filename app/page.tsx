@@ -6,6 +6,7 @@ import Face from "@/components/Face";
 import Home from "@/components/Home";
 import Icon from "@/components/Icon";
 import Login from "@/components/Login";
+import MicAccess from "@/components/MicAccess";
 import Settings from "@/components/Settings";
 import { micHelp } from "@/lib/device";
 import { Mic } from "@/lib/recorder";
@@ -299,6 +300,7 @@ export default function Page() {
       <main className="flex flex-1 flex-col gap-6">
         {!active && (
           <>
+            <MicAccess />
             <Home app={app} onStart={start} onLevel={changeLevel} onState={take} />
             <Settings app={app} onGoal={(goal) => patch({ goal })} onState={take} onForget={() => void refresh({ method: "DELETE" })} />
           </>
