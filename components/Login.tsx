@@ -61,7 +61,8 @@ export default function Login({ clientId, onDone }: { clientId: string | null; o
       <div ref={slot} className="grid min-h-11 place-items-center [color-scheme:light]" />
       {error && <p role="alert" className="rounded-2xl bg-sun px-4 py-3 font-semibold">{error}</p>}
       <p className="text-sm text-muted">
-        Uso tu cuenta de Google para guardar tu progreso. Tu voz se procesa con Google Cloud y no se guarda; puedes borrar tu memoria cuando quieras.
+        Uso tu cuenta de Google para guardar tu progreso. Tu voz se procesa con Google Cloud y no se guarda; puedes borrar tu memoria cuando quieras.{" "}
+        <a href="/privacidad" className="font-bold underline">Aviso de privacidad</a>
       </p>
     </main>
   );

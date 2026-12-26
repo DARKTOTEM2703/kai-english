@@ -119,7 +119,7 @@ export function spending(m: Memory) {
     usd += u.usd;
   }
   const dayLimit = limit("DAILY_LIMIT_USD", 0.1);
-  const monthLimit = limit("MONTHLY_LIMIT_USD", 1);
+  const monthLimit = isOpen(m.email) ? limit("OPEN_MONTHLY_LIMIT_USD", 0.2) : limit("MONTHLY_LIMIT_USD", 1);
   const left = Math.max(0, Math.min(dayLimit - dayUsd, monthLimit - monthUsd));
   const perTurn = calls >= 5 ? usd / calls : TURN_GUESS;
   return { dayUsd, dayLimit, monthUsd, monthLimit, turnsLeft: Math.floor(left / perTurn) };
@@ -128,8 +128,9 @@ export function spending(m: Memory) {
 /** Gasto mensual de todos los invitados juntos. La cuenta dueña no cuenta aquí: su cuota queda reservada. */
 const guestSpend = () => readDoc<Record<string, number>>("shared", "guests-spend", {});
 
+// Quien entra por acceso abierto llega hasta dos tercios del total; el resto queda para los invitados de la lista.
 export const guestsOver = async (u: User) =>
-  !u.owner && ((await guestSpend())[month()] ?? 0) >= limit("GUESTS_MONTHLY_LIMIT_USD", 1);
+  !u.owner && ((await guestSpend())[month()] ?? 0) >= limit("GUESTS_MONTHLY_LIMIT_USD", 1) * (isOpen(u.email) ? 2 / 3 : 1);
 
 /**
  * Registra un cobro en la cuenta y, si es de invitado, en el total de invitados.
@@ -237,6 +238,9 @@ export const isListed = (email: string | null) => email !== null && allowed().in
 /** Un "*" en la lista abre la app a cualquier cuenta de Google. En la nube, sin lista no entra nadie; en la PC entra cualquiera. */
 export const isAllowed = (email: string | null) =>
   (!allowed().length && !process.env.K_SERVICE) || (email !== null && allowed().includes("*")) || isListed(email);
+
+/** Entró solo porque el acceso está abierto a todos. */
+const isOpen = (email: string | null) => email !== null && allowed().includes("*") && !isListed(email);
 
 /** El equipo son solo los correos de la lista: así nadie ve el progreso de desconocidos. */
 export async function team(u: User): Promise<Teammate[]> {

@@ -32,5 +32,6 @@ El gasto se estima con los tokens reportados y los precios en `lib/gemini.ts`: a
 ## Desplegar
 
 `PROJECT=... OWNER=... GUESTS=... CLIENT_ID=... ./deploy.sh` publica en Cloud Run. Solo entran `OWNER` y los correos de `GUESTS`; si omites `GUESTS`, se conserva la lista actual.
-`OPEN=1` deja entrar a cualquier cuenta de Google y `OPEN=0` vuelve a cerrar. Los correos de `GUESTS` siguen siendo el equipo; los demás no aparecen en él.
+`OPEN=1` deja entrar a cualquier cuenta de Google y `OPEN=0` vuelve a cerrar. Los correos de `GUESTS` siguen siendo el equipo; los demás no aparecen en él, tienen un tope de `OPEN_MONTHLY_LIMIT_USD` cada quien y juntos llegan hasta dos tercios del total de invitados.
+Para no teclear los datos cada vez: `cp .env.deploy.example .env.deploy`, llénalo y corre `./deploy.sh`. Con acceso abierto hace falta `CONTACT`, el correo público de `/privacidad`.
 `CLIENT_ID` es un cliente OAuth de tipo web con la URL del servicio como origen autorizado de JavaScript.
