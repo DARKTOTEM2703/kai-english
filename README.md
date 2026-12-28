@@ -116,5 +116,5 @@ cp .env.deploy.example .env.deploy   # proyecto, cuenta dueña y cliente OAuth
 ## Límites conocidos
 
 - Corre en una sola instancia, porque los turnos y los topes se ordenan en memoria. Para crecer hay que pasarlos a transacciones de Firestore.
-- El panel, el equipo y los recordatorios leen hasta 100 cuentas.
+- Los recordatorios leen todas las cuentas cada hora, 15 veces al día. Con miles de cuentas conviene consultar solo las que tocan a esa hora.
 - El gasto es una estimación: si Google cambia sus precios, hay que actualizarlos en el código.
