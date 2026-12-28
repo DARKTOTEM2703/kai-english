@@ -1,35 +1,120 @@
 # Kai English
 
-Tutor de inglés por voz, para uso personal. Next.js + Gemini en Vertex AI.
+**Una plataforma para aprender inglés hablando.** Kai platica contigo por voz, corrige en español lo que de verdad dijiste, te dice qué sonido te falló y te sube de nivel con un examen hablado. Está hecha para hispanohablantes y con un tope de gasto en cada cuenta.
 
-## Arrancar
+[![Kai corrige una frase, señala el sonido TH y aprueba el segundo intento](docs/demo.gif)](docs/demo.mp4)
 
-```sh
-cp .env.example .env.local   # llena GOOGLE_CLOUD_PROJECT
-npm run dev                  # http://localhost:3000
+[Ver la demo con audio (1:49)](docs/demo.mp4) · [Probarla con una cuenta de Google](https://kai-165841848837.us-central1.run.app)
+
+<sub>La demo es la app real con respuestas reales de la IA. El alumno es simulado: su voz es sintética, su avance es de ejemplo y el examen se retoma en el reto 4.</sub>
+
+## Qué hace
+
+| | |
+|---|---|
+| **Conversación** | Seis temas y ocho lecciones por voz. Kai recuerda lo que le cuentas y ajusta cuánto español usa según tu nivel. |
+| **Correcciones** | Explica el error en español y te pide repetir la frase correcta. |
+| **Pronunciación** | Califica de 0 a 100 y señala la palabra y el sonido: TH, V y B, ship o sheep, la E de más en *stop*, finales que se pierden. |
+| **Niveles con examen** | De A1 a C1. Cada examen tiene cinco retos hablados y se pasa con cuatro. |
+| **Repaso** | Cada frase vuelve a los 1, 3, 7, 16 y 35 días, según qué tan bien te salga. |
+| **Hábito** | Meta diaria, racha, avisos en el celular y tablero de equipo. Se instala como app. |
+
+![Inicio con la meta del día, el camino al siguiente nivel y las lecciones](docs/inicio.jpg)
+
+El nivel ajusta la práctica dentro de Kai; no es un certificado oficial.
+
+## Por qué se puede confiar en sus correcciones
+
+Un modelo de lenguaje tiende a "oír" la frase correcta y a corregir errores que nadie cometió. Kai lo evita con tres reglas:
+
+1. **La pronunciación se transcribe a ciegas.** La IA escribe los sonidos sin saber qué frase esperaba. La calificación la pone el código, al comparar los sonidos.
+2. **Cada corrección necesita una prueba.** La IA debe citar las palabras que corrige. Si esa cita no aparece en lo que dijiste, la corrección se descarta.
+3. **La duda no te cuesta.** Si no hay un sonido claramente mal, Kai analiza el audio otra vez antes de pedirte repetir. En el examen, un reto que no se oyó bien no cuenta.
+
+```mermaid
+flowchart LR
+  A[Tu voz] --> B{Sesión válida<br/>y dentro del tope}
+  B -- no --> Z[Aviso, sin llamar a la IA]
+  B -- repites una frase --> C[IA transcribe<br/>los sonidos a ciegas]
+  C --> D[El código compara<br/>y califica]
+  B -- platicas --> E[IA responde y cita<br/>lo que corrige]
+  E --> F{¿Lo dijiste?}
+  F -- no --> G[Se descarta<br/>la corrección]
+  F -- sí --> H[Frase para repetir]
+  D --> I[(Tu memoria)]
+  G --> I
+  H --> I
+  I --> J[Voz de Kai]
 ```
 
-## Cómo trabaja
+## Cuánto cuesta
 
-| Paso | Quién lo hace | Costo |
-|---|---|---|
-| Entender tu audio y platicar | `gemini-3.1-flash-lite` | por tokens |
-| Transcribir los sonidos cuando repites | `gemini-3.5-flash-lite`, sin saber la frase esperada | por tokens |
-| Calificar, dar el consejo y programar repasos | código (`lib/phonetics.ts`, `lib/store.ts`) | gratis |
-| Voz de Kai | Chirp 3 HD hasta el tope mensual; después, el navegador | gratis dentro del tope |
+La demo completa gastó **$0.0027 USD** de IA: siete llamadas en 1:49 de práctica. El costo se calcula con los tokens que reporta Google y los precios anotados en [`lib/gemini.ts`](lib/gemini.ts).
 
-## Dónde se guarda
+Antes de cada turno se revisan los topes. Al llegar a uno, Kai avisa y deja de llamar a la IA.
 
-Todo vive en `.data/` (o `DATA_DIR`), fuera de git: `memory.json` tiene pláticas (últimos 60 turnos), datos que
-Kai recuerda, frases en repaso, sonidos difíciles y gasto. En la nube (`STORE=firestore`) hay un documento de Firestore por cuenta de Google. `voice/` es el caché de audios de Kai.
-Tus grabaciones no se guardan: se envían a Vertex AI para procesarse y se descartan.
+| Tope | Valor al desplegar |
+|---|---|
+| IA por cuenta, al día | $0.10 USD |
+| IA por cuenta de la lista, al mes | $1.00 USD |
+| IA por cuenta de acceso abierto, al mes | $0.20 USD |
+| IA de todos los invitados juntos, al mes | $1.00 USD |
+| Voz HD de todas las cuentas, al mes | 900,000 caracteres, dentro de la cuota gratuita |
+| Voz HD por cuenta de acceso abierto, al mes | 60,000 caracteres |
 
-## Límites
+- La cuenta dueña tiene su propia cuota: los invitados no se la pueden acabar.
+- Al agotarse la voz HD, Kai sigue con la voz del navegador.
+- Un turno que ya empezó se termina, así que un tope puede rebasarse por el costo de ese turno.
+- La tabla no incluye el hospedaje.
 
-`DAILY_LIMIT_USD` y `MONTHLY_LIMIT_USD` detienen las llamadas a Gemini por cuenta, y `GUESTS_MONTHLY_LIMIT_USD`, la suma de invitados; `VOICE_MONTHLY_CHARS`, la voz HD.
-El gasto se estima con los tokens reportados y los precios en `lib/gemini.ts`: actualízalos si Google los cambia.
+## Privacidad y datos por persona
 
-## Desplegar
+- Cada cuenta de Google tiene su propia memoria y su propio caché de voz. La persona se identifica por su sesión firmada, nunca por un dato que mande el navegador.
+- Las grabaciones se procesan en Google Cloud y Kai no las guarda; solo conserva el texto.
+- El equipo ve nombre, puntos y racha de sus integrantes. Quien entra por acceso abierto no aparece ahí.
+- Cada persona puede borrar su memoria. El gasto se conserva para que borrar no reinicie el tope.
 
-`PROJECT=... OWNER=... GUESTS=... CLIENT_ID=... ./deploy.sh` publica en Cloud Run. Solo entran `OWNER` y los correos de `GUESTS`; si omites `GUESTS`, se conserva la lista actual.
-`CLIENT_ID` es un cliente OAuth de tipo web con la URL del servicio como origen autorizado de JavaScript.
+[`tests/cuentas.test.ts`](tests/cuentas.test.ts) comprueba el aislamiento y los topes sin llamar a la IA.
+
+## Tecnología
+
+Next.js 16, React 19 y TypeScript, sobre Cloud Run y Firestore.
+
+| Tarea | Con qué |
+|---|---|
+| Entender el audio, platicar y calificar el examen | `gemini-3.1-flash-lite` en Vertex AI |
+| Transcribir los sonidos | `gemini-3.5-flash-lite` |
+| Calificar la pronunciación y programar repasos | Código propio: [`lib/phonetics.ts`](lib/phonetics.ts) y [`lib/store.ts`](lib/store.ts) |
+| Voz de Kai | Chirp 3 HD, con la voz del navegador como respaldo |
+
+El contenido está separado del motor. Los temas y lecciones se cambian en [`lib/tutor.ts`](lib/tutor.ts), los retos de examen en [`lib/levels.ts`](lib/levels.ts) y los sonidos que se vigilan en [`lib/phonetics.ts`](lib/phonetics.ts).
+
+## Correrla en tu equipo
+
+Necesitas Node 24 y un proyecto de Google Cloud con Vertex AI habilitado.
+
+```sh
+npm install
+cp .env.example .env.local   # llena GOOGLE_CLOUD_PROJECT
+npm run dev                  # http://localhost:3000
+npm test                     # topes y aislamiento, sin costo
+```
+
+En tu equipo no pide login y todo se guarda en `.data/`, fuera de git. [`.env.example`](.env.example) explica cada opción.
+
+## Publicarla
+
+```sh
+cp .env.deploy.example .env.deploy   # proyecto, cuenta dueña y cliente OAuth
+./deploy.sh
+```
+
+- **`CLIENT_ID`** es un cliente OAuth web con la URL del servicio como origen autorizado de JavaScript.
+- **`GUESTS`** es la lista de correos que pueden entrar y que forman el equipo. Si la omites, se conserva la actual.
+- **`OPEN=1`** deja entrar a cualquier cuenta de Google y **`OPEN=0`** vuelve a cerrar. Con acceso abierto hace falta `CONTACT`, el correo público del aviso de privacidad.
+
+## Límites conocidos
+
+- Corre en una sola instancia, porque los turnos y los topes se ordenan en memoria. Para crecer hay que pasarlos a transacciones de Firestore.
+- El panel, el equipo y los recordatorios leen hasta 100 cuentas.
+- El gasto es una estimación: si Google cambia sus precios, hay que actualizarlos en el código.

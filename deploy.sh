@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 # Despliega Kai en Cloud Run con login de Google; la memoria vive en Firestore y Cloud Scheduler manda los recordatorios.
 # Solo entran OWNER y los correos de GUESTS (separados por coma). Los invitados comparten un tope aparte del de OWNER.
-# Sin GUESTS se conserva la lista que ya está en la nube; GUESTS="" la vacía a propósito.
+# OPEN=1 deja entrar a cualquier cuenta de Google (dentro del tope de invitados) y OPEN=0 vuelve a cerrar; sin OPEN queda como estaba.
+# Sin GUESTS o CLIENT_ID se conservan los que ya están en la nube; GUESTS="" vacía la lista a propósito.
 # Uso: PROJECT=mi-proyecto OWNER=yo@gmail.com GUESTS=alguien@gmail.com CLIENT_ID=xxx.apps.googleusercontent.com ./deploy.sh
+# Los datos también pueden ir en .env.deploy (ver .env.deploy.example); lo que escribas en el comando manda.
 set -euo pipefail
-: "${PROJECT:?Falta PROJECT}" "${OWNER:?Falta OWNER (tu cuenta de Google)}" "${CLIENT_ID:?Falta CLIENT_ID (cliente OAuth web, no es secreto)}"
+cd "$(dirname "$0")"
+if [ -f .env.deploy ]; then
+  while IFS='=' read -r k v || [ -n "$k" ]; do
+    case "$k" in PROJECT|OWNER|CLIENT_ID|GUESTS|OPEN|CONTACT|REGION) ;; *) continue ;; esac
+    v="${v%$'\r'}"
+    [ -n "$v" ] && [ -z "${!k+x}" ] && export "$k=$v"
+  done < .env.deploy
+fi
+: "${PROJECT:?Falta PROJECT}" "${OWNER:?Falta OWNER (tu cuenta de Google)}"
 REGION="${REGION:-us-central1}"
 SERVICE=kai
 ZONE=America/Mexico_City
@@ -37,17 +47,28 @@ URL="https://$SERVICE-$NUMBER.$REGION.run.app"
 CRON_SA="kai-cron@${PROJECT}.iam.gserviceaccount.com" # Sin permisos: solo identifica al programador ante la app.
 g iam service-accounts describe "$CRON_SA" >/dev/null 2>&1 || g iam service-accounts create kai-cron --display-name="Kai recordatorios"
 
-if [ -z "${GUESTS+x}" ]; then
-  GUESTS=""
-  # Si la consulta falla, el script se detiene: nunca se quita un acceso por un error de red.
-  EXISTS="$(g run services list --region="$REGION" --format='value(metadata.name)')"
-  if grep -qx "$SERVICE" <<<"$EXISTS"; then
-    CONFIG="$(g run services describe "$SERVICE" --region="$REGION" --format=json)"
-    GUESTS="$(node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).spec.template.spec.containers[0].env?.find((e) => e.name === "ALLOWED_EMAILS")?.value ?? ""' <<<"$CONFIG")"
-  fi
+# Lo que no se indica se toma de la versión publicada.
+# Si la consulta falla, el script se detiene: nunca se quita un acceso por un error de red.
+CONFIG='{}'
+EXISTS="$(g run services list --region="$REGION" --format='value(metadata.name)')"
+if grep -qx "$SERVICE" <<<"$EXISTS"; then
+  CONFIG="$(g run services describe "$SERVICE" --region="$REGION" --format=json)"
 fi
+live() { node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).spec?.template.spec.containers[0].env?.find((e) => e.name === process.argv[1])?.value ?? ""' "$1" <<<"$CONFIG"; }
+[ -n "${GUESTS+x}" ] || GUESTS="$(live ALLOWED_EMAILS)"
+[ -n "${CLIENT_ID:-}" ] || CLIENT_ID="$(live GOOGLE_CLIENT_ID)"
+: "${CLIENT_ID:?Falta CLIENT_ID (cliente OAuth web, no es secreto)}"
 ALLOWED="$(tr ', ' '\n\n' <<<"$OWNER,$GUESTS" | awk 'NF && !seen[tolower($0)]++' | paste -sd, -)"
+case "${OPEN:-}" in
+  1) ALLOWED="$(tr ',' '\n' <<<"$ALLOWED" | awk '$0 != "*"' | paste -sd, -),*" ;;
+  0) ALLOWED="$(tr ',' '\n' <<<"$ALLOWED" | awk '$0 != "*"' | paste -sd, -)" ;;
+esac
 echo "Podrán entrar: $ALLOWED"
+if [[ ",$ALLOWED," == *",*,"* ]]; then
+  echo "Acceso abierto: entra cualquier cuenta de Google."
+  : "${CONTACT:?Falta CONTACT (correo público que aparece en /privacidad)}"
+fi
+[[ "${CONTACT:-}" == *"|"* ]] && { echo "CONTACT no puede llevar |"; exit 1; }
 [ -n "${DRY_RUN:-}" ] && exit 0
 
 # Una sola instancia: los turnos por cuenta y los topes de gasto se ordenan en memoria del proceso.
@@ -56,7 +77,7 @@ deploy() {
     --build-service-account="projects/$PROJECT/serviceAccounts/$BUILD_SA" \
     --allow-unauthenticated --no-iap --min-instances=0 --max-instances=1 --memory=512Mi --cpu=1 \
     --clear-volumes --clear-volume-mounts \
-    --set-env-vars="^|^STORE=firestore|DATA_DIR=/tmp/kai|TZ=$ZONE|APP_URL=$URL|SCHEDULER_ACCOUNT=$CRON_SA|GOOGLE_CLOUD_PROJECT=$PROJECT|GOOGLE_CLOUD_LOCATION=global|GOOGLE_CLIENT_ID=$CLIENT_ID|OWNER_EMAIL=$OWNER|ALLOWED_EMAILS=$ALLOWED|CLOUD_VOICE=1|DAILY_LIMIT_USD=0.10|MONTHLY_LIMIT_USD=1.00|GUESTS_MONTHLY_LIMIT_USD=1.00"
+    --set-env-vars="^|^STORE=firestore|DATA_DIR=/tmp/kai|TZ=$ZONE|APP_URL=$URL|SCHEDULER_ACCOUNT=$CRON_SA|GOOGLE_CLOUD_PROJECT=$PROJECT|GOOGLE_CLOUD_LOCATION=global|GOOGLE_CLIENT_ID=$CLIENT_ID|OWNER_EMAIL=$OWNER|ALLOWED_EMAILS=$ALLOWED|CLOUD_VOICE=1|DAILY_LIMIT_USD=0.10|MONTHLY_LIMIT_USD=1.00|GUESTS_MONTHLY_LIMIT_USD=1.00|OPEN_MONTHLY_LIMIT_USD=0.20|PRIVACY_CONTACT=${CONTACT:-}"
 }
 # En un proyecto nuevo los permisos tardan unos minutos en aplicarse.
 for i in 1 2 3; do

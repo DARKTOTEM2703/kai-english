@@ -44,8 +44,10 @@ const getClient = () =>
 
 /** Falla de la IA con lo que pudo haber costado. */
 export class AiError extends Error {
-  constructor(readonly usd: number, cause: unknown) {
+  readonly usd: number;
+  constructor(usd: number, cause: unknown) {
     super("Falló la llamada a la IA", { cause });
+    this.usd = usd;
   }
 }
 

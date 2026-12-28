@@ -1,6 +1,6 @@
 import { exclusive, listDocs } from "@/lib/db";
 import { notify } from "@/lib/push";
-import { empty, isAllowed, loadKey, reminder, saveKey, today, type Memory } from "@/lib/store";
+import { empty, isAllowed, isListed, loadKey, reminder, saveKey, today, type Memory } from "@/lib/store";
 import { isScheduler } from "@/lib/user";
 
 /** Cloud Scheduler llama cada hora; a cada quien le llega a la hora que eligió. */
@@ -14,7 +14,9 @@ export async function POST(req: Request) {
   let sent = 0;
   for (const { id, m } of users) {
     if (!m.push.length || m.remindHour !== hour || m.lastReminded === today()) continue;
-    const text = reminder(m, users.filter((u) => u.id !== id).map((u) => u.m));
+    // Solo el equipo se menciona entre sí: nadie recibe el nombre de un desconocido.
+    const mates = isListed(m.email) ? users.filter((u) => u.id !== id && isListed(u.m.email)).map((u) => u.m) : [];
+    const text = reminder(m, mates);
     if (!text) continue;
     const result = await notify(m.push, text);
     sent += result.sent;

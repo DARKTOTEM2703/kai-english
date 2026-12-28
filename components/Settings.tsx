@@ -114,6 +114,7 @@ export default function Settings({ app, onGoal, onState, onForget }: { app: AppS
             onClick={() => { if (confirm("¿Borrar todo lo que Kai recuerda, tus pláticas y tu progreso?")) onForget(); }}>
             Borrar memoria
           </button>
+          <p className="mt-4"><a href="/privacidad" className="font-bold underline">Aviso de privacidad</a></p>
         </div>
       </div>
     </dialog>

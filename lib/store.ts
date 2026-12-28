@@ -119,7 +119,7 @@ export function spending(m: Memory) {
     usd += u.usd;
   }
   const dayLimit = limit("DAILY_LIMIT_USD", 0.1);
-  const monthLimit = limit("MONTHLY_LIMIT_USD", 1);
+  const monthLimit = isOpen(m.email) ? limit("OPEN_MONTHLY_LIMIT_USD", 0.2) : limit("MONTHLY_LIMIT_USD", 1);
   const left = Math.max(0, Math.min(dayLimit - dayUsd, monthLimit - monthUsd));
   const perTurn = calls >= 5 ? usd / calls : TURN_GUESS;
   return { dayUsd, dayLimit, monthUsd, monthLimit, turnsLeft: Math.floor(left / perTurn) };
@@ -128,8 +128,9 @@ export function spending(m: Memory) {
 /** Gasto mensual de todos los invitados juntos. La cuenta dueña no cuenta aquí: su cuota queda reservada. */
 const guestSpend = () => readDoc<Record<string, number>>("shared", "guests-spend", {});
 
+// Quien entra por acceso abierto llega hasta dos tercios del total; el resto queda para los invitados de la lista.
 export const guestsOver = async (u: User) =>
-  !u.owner && ((await guestSpend())[month()] ?? 0) >= limit("GUESTS_MONTHLY_LIMIT_USD", 1);
+  !u.owner && ((await guestSpend())[month()] ?? 0) >= limit("GUESTS_MONTHLY_LIMIT_USD", 1) * (isOpen(u.email) ? 2 / 3 : 1);
 
 /**
  * Registra un cobro en la cuenta y, si es de invitado, en el total de invitados.
@@ -192,15 +193,27 @@ const voiceOn = () => process.env.CLOUD_VOICE === "1";
 
 // Los invitados llegan hasta dos tercios; el resto queda para la cuenta dueña.
 const voiceCap = (u: User) => (u.owner ? voiceLimit() : Math.floor((voiceLimit() * 2) / 3));
+/** Cuenta de una persona en el mes; solo se lleva la de quien entra por acceso abierto. */
+const voiceKey = (u: User) => `${month()}/${u.key}`;
+
+/** Lo que le queda a esta persona: del total y, si entró por acceso abierto, de su propio tope, para que nadie deje sin voz a los demás. */
+const voiceLeft = (u: User, used: Record<string, number>) =>
+  Math.min(
+    voiceCap(u) - (used[month()] ?? 0),
+    isOpen(u.email) ? limit("OPEN_VOICE_MONTHLY_CHARS", 60_000) - (used[voiceKey(u)] ?? 0) : Infinity,
+  );
 
 /** Aparta cuota de voz; false si no alcanza. */
 export const reserveVoice = (u: User, chars: number): Promise<boolean> =>
   exclusive("voice", async () => {
     if (!voiceOn()) return false;
     const used = await voiceUsage();
-    const total = (used[month()] ?? 0) + chars;
-    if (total > voiceCap(u)) return false;
-    await writeDoc("shared", "voice-usage", { ...used, [month()]: total });
+    if (chars > voiceLeft(u, used)) return false;
+    // Las cuentas por persona de meses pasados ya no sirven: se quitan para que el documento no crezca.
+    const next = Object.fromEntries(Object.entries(used).filter(([k]) => !k.includes("/") || k.startsWith(month())));
+    next[month()] = (used[month()] ?? 0) + chars;
+    if (isOpen(u.email)) next[voiceKey(u)] = (used[voiceKey(u)] ?? 0) + chars;
+    await writeDoc("shared", "voice-usage", next);
     return true;
   });
 
@@ -232,16 +245,22 @@ function streak(m: Memory) {
 }
 
 const allowed = () => (process.env.ALLOWED_EMAILS ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean);
-/** En la nube, sin lista no entra nadie. En la PC, sin lista entra cualquiera. */
-export const isAllowed = (email: string | null) => (!allowed().length && !process.env.K_SERVICE) || (email !== null && allowed().includes(email.toLowerCase()));
+/** Está en la lista por su correo, no por acceso abierto. */
+export const isListed = (email: string | null) => email !== null && allowed().includes(email.toLowerCase());
+/** Un "*" en la lista abre la app a cualquier cuenta de Google. En la nube, sin lista no entra nadie; en la PC entra cualquiera. */
+export const isAllowed = (email: string | null) =>
+  (!allowed().length && !process.env.K_SERVICE) || (email !== null && allowed().includes("*")) || isListed(email);
 
-/** El equipo solo existe con lista cerrada: así nadie ve el progreso de desconocidos. */
+/** Entró solo porque el acceso está abierto a todos. */
+const isOpen = (email: string | null) => email !== null && allowed().includes("*") && !isListed(email);
+
+/** El equipo son solo los correos de la lista: así nadie ve el progreso de desconocidos. */
 export async function team(u: User): Promise<Teammate[]> {
-  if (allowed().length < 2) return [];
+  if (!isListed(u.email)) return [];
   const users = await listDocs<Partial<Memory>>("users");
   return users
     .map(({ id, data }) => ({ id, m: { ...empty(), ...data } }))
-    .filter(({ m }) => m.email && isAllowed(m.email))
+    .filter(({ m }) => isListed(m.email))
     .map(({ id, m }) => ({ name: callName(m) ?? "Sin nombre", me: id === u.key, xp: xpToday(m), goal: m.goal, streak: streak(m) }))
     .sort((a, b) => Number(b.me) - Number(a.me));
 }
@@ -308,7 +327,7 @@ export async function publicState(u: User, m: Memory): Promise<AppState> {
     nickSay: m.nickSay,
     admin: u.owner,
     build: process.env.K_REVISION ?? null,
-    cloudVoice: voiceOn() && ((await voiceUsage())[month()] ?? 0) < voiceCap(u),
+    cloudVoice: voiceOn() && voiceLeft(u, await voiceUsage()) > 0,
     email: u.email,
   };
 }
