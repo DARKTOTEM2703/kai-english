@@ -193,15 +193,27 @@ const voiceOn = () => process.env.CLOUD_VOICE === "1";
 
 // Los invitados llegan hasta dos tercios; el resto queda para la cuenta dueña.
 const voiceCap = (u: User) => (u.owner ? voiceLimit() : Math.floor((voiceLimit() * 2) / 3));
+/** Cuenta de una persona en el mes; solo se lleva la de quien entra por acceso abierto. */
+const voiceKey = (u: User) => `${month()}/${u.key}`;
+
+/** Lo que le queda a esta persona: del total y, si entró por acceso abierto, de su propio tope, para que nadie deje sin voz a los demás. */
+const voiceLeft = (u: User, used: Record<string, number>) =>
+  Math.min(
+    voiceCap(u) - (used[month()] ?? 0),
+    isOpen(u.email) ? limit("OPEN_VOICE_MONTHLY_CHARS", 60_000) - (used[voiceKey(u)] ?? 0) : Infinity,
+  );
 
 /** Aparta cuota de voz; false si no alcanza. */
 export const reserveVoice = (u: User, chars: number): Promise<boolean> =>
   exclusive("voice", async () => {
     if (!voiceOn()) return false;
     const used = await voiceUsage();
-    const total = (used[month()] ?? 0) + chars;
-    if (total > voiceCap(u)) return false;
-    await writeDoc("shared", "voice-usage", { ...used, [month()]: total });
+    if (chars > voiceLeft(u, used)) return false;
+    // Las cuentas por persona de meses pasados ya no sirven: se quitan para que el documento no crezca.
+    const next = Object.fromEntries(Object.entries(used).filter(([k]) => !k.includes("/") || k.startsWith(month())));
+    next[month()] = (used[month()] ?? 0) + chars;
+    if (isOpen(u.email)) next[voiceKey(u)] = (used[voiceKey(u)] ?? 0) + chars;
+    await writeDoc("shared", "voice-usage", next);
     return true;
   });
 
@@ -315,7 +327,7 @@ export async function publicState(u: User, m: Memory): Promise<AppState> {
     nickSay: m.nickSay,
     admin: u.owner,
     build: process.env.K_REVISION ?? null,
-    cloudVoice: voiceOn() && ((await voiceUsage())[month()] ?? 0) < voiceCap(u),
+    cloudVoice: voiceOn() && voiceLeft(u, await voiceUsage()) > 0,
     email: u.email,
   };
 }
