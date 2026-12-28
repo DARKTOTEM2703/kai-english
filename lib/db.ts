@@ -76,9 +76,17 @@ export async function writeDoc(kind: Kind, id: string, data: object) {
 
 export async function listDocs<T>(kind: "users"): Promise<{ id: string; data: T }[]> {
   if (cloud()) {
-    const res = await firestore(`${collection(kind)}?pageSize=100`);
-    const list = res.status === 404 ? [] : (((await res.json()) as { documents?: Doc[] }).documents ?? []);
-    return list.map((d) => ({ id: d.name.split("/").pop()!, data: parse(d) as T }));
+    // Firestore entrega la lista por páginas: sin seguirlas, faltarían cuentas sin ningún aviso.
+    const all: { id: string; data: T }[] = [];
+    let token = "";
+    do {
+      const res = await firestore(`${collection(kind)}?pageSize=100${token && `&pageToken=${encodeURIComponent(token)}`}`);
+      if (res.status === 404) break;
+      const page = (await res.json()) as { documents?: Doc[]; nextPageToken?: string };
+      for (const d of page.documents ?? []) all.push({ id: d.name.split("/").pop()!, data: parse(d) as T });
+      token = page.nextPageToken ?? "";
+    } while (token);
+    return all;
   }
   const names = await readdir(path.join(DATA_DIR, "users")).catch(() => [] as string[]);
   const ids = names.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5));
