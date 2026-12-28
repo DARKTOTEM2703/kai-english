@@ -97,10 +97,12 @@ Necesitas Node 24 y un proyecto de Google Cloud con Vertex AI habilitado.
 npm install
 cp .env.example .env.local   # llena GOOGLE_CLOUD_PROJECT
 npm run dev                  # http://localhost:3000
-npm test                     # topes y aislamiento, sin costo
+npm test                     # pruebas con la IA simulada, sin costo
 ```
 
 En tu equipo no pide login y todo se guarda en `.data/`, fuera de git. [`.env.example`](.env.example) explica cada opción.
+
+GitHub Actions corre las pruebas y compila la imagen en cada pull request. [`tests/README.md`](tests/README.md) explica qué cubren y qué hay que revisar a mano.
 
 ## Publicarla
 
