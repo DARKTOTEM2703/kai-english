@@ -9,7 +9,7 @@ export type User = { key: string; name: string | null; email: string | null; own
 
 const LOCAL: User = { key: "local", name: null, email: null, owner: true };
 const COOKIE = "kai_session";
-const DAYS = 30;
+const DAYS = 7;
 
 export const clientId = () => process.env.GOOGLE_CLIENT_ID || null;
 /** En la PC no hay login; en Cloud Run (K_SERVICE) siempre es obligatorio. */
@@ -66,7 +66,8 @@ export async function currentUser(req: Request): Promise<User | null> {
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
   const { sub, email, name, exp } = JSON.parse(Buffer.from(data, "base64url").toString()) as { sub: string; email: string; name?: string; exp: number };
   // La lista se revisa siempre: quitar a alguien lo saca aunque tenga sesión abierta.
-  if (exp < Date.now() || !isAllowed(email)) return null;
+  // Una sesión con más vigencia que la actual es de cuando duraban 30 días: se pide entrar otra vez.
+  if (exp < Date.now() || exp > Date.now() + DAYS * 86_400_000 || !isAllowed(email)) return null;
   return {
     key: createHash("sha256").update(sub).digest("hex").slice(0, 24),
     name: name ?? null,

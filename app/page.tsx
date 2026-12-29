@@ -34,6 +34,7 @@ export default function Page() {
   const [flow, setFlow] = useState(true);
   const [clip, setClip] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [blocked, setBlocked] = useState(false);
 
   // Los eventos de audio llegan fuera del render: el estado vigente vive en refs.
   const statusRef = useRef<Status>("idle");
@@ -132,6 +133,7 @@ export default function Page() {
       clearTimeout(asking);
       if (id !== run.current || statusRef.current !== "listening") return;
       setNotice(null);
+      setBlocked(false);
       m.start(
         (level) => orb.current?.style.setProperty("--lvl", level.toFixed(2)),
         () => auto.current,
@@ -140,7 +142,10 @@ export default function Page() {
     } catch (err) {
       if (id !== run.current || statusRef.current !== "listening") return;
       setStatus("idle");
-      setNotice(micHelp(err instanceof DOMException ? err.name : ""));
+      const name = err instanceof DOMException ? err.name : "";
+      // Sin permiso, un texto no basta: se muestra el botón para darlo.
+      setBlocked(name === "NotAllowedError");
+      setNotice(name === "NotAllowedError" ? null : micHelp(name));
     } finally {
       clearTimeout(asking);
     }
@@ -204,6 +209,7 @@ export default function Page() {
     mic.current?.close();
     setStatus("idle");
     setNotice(null);
+    setBlocked(false);
     setActive(false);
     void refresh();
   }
@@ -332,6 +338,7 @@ export default function Page() {
               <p className="font-bold text-muted" aria-hidden>{LABEL[status]}</p>
             </div>
 
+            {blocked && <MicAccess failed onReady={() => { setBlocked(false); setNotice("Listo, ya puedo escucharte. Toca a Kai para hablar."); }} />}
             {notice && <p role="alert" className="rounded-2xl bg-sun px-4 py-3 text-center font-semibold">{notice}</p>}
 
             {kai && (
