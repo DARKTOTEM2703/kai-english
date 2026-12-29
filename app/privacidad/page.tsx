@@ -32,7 +32,7 @@ export default async function Privacy() {
         <p>Evita contarle a Kai datos delicados, como contraseñas, datos bancarios o de salud.</p>
       </Block>
       <Block title="Tu voz">
-        <p>Tus grabaciones se envían a Google Cloud para entender lo que dices y calificar tu pronunciación. Kai no las guarda; solo conserva el texto de la plática.</p>
+        <p>Tus grabaciones se envían a Google Cloud para entender lo que dices y calificar tu pronunciación. Kai no las guarda; solo conserva el texto de la plática. El micrófono se apaga al terminar o al salir de Kai.</p>
       </Block>
       <Block title="Para qué los usamos">
         <p>Para darte acceso, adaptar la práctica a ti, guardar tu progreso, mandarte los recordatorios que actives y controlar el gasto. No usamos tus datos para publicidad.</p>

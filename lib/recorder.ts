@@ -25,7 +25,7 @@ export class Mic {
     return this.rec?.state === "recording";
   }
 
-  /** false si se cerró mientras se pedía permiso: el micrófono queda apagado. */
+  /** false si se cerró, o se salió de Kai, mientras se pedía permiso: el micrófono queda apagado. */
   open(): Promise<boolean> {
     if (this.stream?.getAudioTracks()[0]?.readyState === "live") return Promise.resolve(true);
     if (this.opening) return this.opening; // Un solo aviso de permiso a la vez.
@@ -43,7 +43,7 @@ export class Mic {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
-    if (mine !== this.gen) {
+    if (mine !== this.gen || document.hidden) {
       stream.getTracks().forEach((t) => t.stop());
       return false;
     }
@@ -111,6 +111,11 @@ export class Mic {
   cancel() {
     clearInterval(this.timer);
     if (this.recording) this.rec!.stop();
+  }
+
+  /** Al salir de Kai. Un permiso pendiente se deja en paz: la ventana del sistema también puede tapar la página. */
+  pause() {
+    if (!this.opening) this.close();
   }
 
   close() {

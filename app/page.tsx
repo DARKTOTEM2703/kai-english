@@ -22,6 +22,7 @@ const LABEL: Record<Status, string> = {
   speaking: "Toca para interrumpir",
 };
 const TAP_MS = 350;
+const PAUSED = "Apagué el micrófono porque saliste de Kai. Toca a Kai para seguir.";
 const pill = "min-h-10 rounded-full border-2 border-line bg-card px-4 text-sm font-bold transition hover:border-kai active:scale-95";
 
 export default function Page() {
@@ -81,7 +82,10 @@ export default function Page() {
       if (id !== run.current) return;
       setStatus("idle");
       if (failed) setNotice("Este navegador no pudo reproducir la voz. Prueba con Edge o elige otra voz en el inicio.");
-      else if (thenListen && flowRef.current) void listen(true);
+      else if (thenListen && flowRef.current) {
+        if (document.hidden) setNotice(PAUSED); // Nadie está viendo a Kai: no se vuelve a escuchar solo.
+        else void listen(true);
+      }
     });
   }
 
@@ -129,7 +133,13 @@ export default function Page() {
       if (id === run.current && statusRef.current === "listening") setNotice("Falta tu permiso: elige Permitir cuando te pregunten por el micrófono.");
     }, 1200);
     try {
-      if (!(await m.open())) return;
+      if (!(await m.open())) {
+        if (id === run.current && statusRef.current === "listening") {
+          setStatus("idle");
+          setNotice(PAUSED);
+        }
+        return;
+      }
       clearTimeout(asking);
       if (id !== run.current || statusRef.current !== "listening") return;
       setNotice(null);
@@ -253,11 +263,23 @@ export default function Page() {
   useEffect(() => () => { if (clip) URL.revokeObjectURL(clip); }, [clip]);
 
   // La app instalada puede quedar abierta días: al volver a ella se pone al día, nunca a media plática.
-  const onVisible = useEffectEvent(() => {
+  // Al salir a media plática se apaga el micrófono y se descarta lo grabado: podría ser otra conversación.
+  const onVisibility = useEffectEvent(() => {
+    if (document.hidden && active) {
+      const recording = statusRef.current === "listening" && mic.current?.recording;
+      mic.current?.pause();
+      if (recording) {
+        run.current++;
+        downAt.current = 0;
+        setStatus("idle");
+        setNotice(PAUSED);
+      }
+      return;
+    }
     if (document.visibilityState === "visible" && !active && app) void refresh();
   });
   useEffect(() => {
-    const update = () => onVisible();
+    const update = () => onVisibility();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
