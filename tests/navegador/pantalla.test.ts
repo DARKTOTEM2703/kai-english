@@ -1,0 +1,174 @@
+/** Lo que solo se ve en un navegador: entrar, salir y dar permiso al micrófono. Usa la app compilada; no sale a internet ni gasta. */
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, afterEach, before, test } from "node:test";
+import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from "playwright-core";
+
+const ROOT = path.join(import.meta.dirname, "../..");
+const APP = path.join(ROOT, ".next/standalone");
+const SECRET = "clave-de-prueba";
+const EMAIL = "ana@example.com";
+const DATA = await mkdtemp(path.join(tmpdir(), "kai-web-"));
+
+let server: ChildProcess;
+let browser: Browser;
+let control: CDPSession; // Una sola y siempre abierta: al cerrarla, Chrome olvida los permisos simulados.
+let context: BrowserContext;
+let url = "";
+let log = "";
+let errors: string[] = [];
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as AddressInfo;
+      s.close(() => resolve(port));
+    });
+  });
+
+before(async () => {
+  await cp(path.join(ROOT, "public"), path.join(APP, "public"), { recursive: true });
+  await cp(path.join(ROOT, ".next/static"), path.join(APP, ".next/static"), { recursive: true });
+  await writeFile(path.join(DATA, "session.json"), JSON.stringify({ secret: SECRET }));
+  const port = await freePort();
+  url = `http://127.0.0.1:${port}`;
+  server = spawn(process.execPath, ["server.js"], {
+    cwd: APP,
+    env: {
+      ...process.env, NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1", DATA_DIR: DATA, STORE: "", K_SERVICE: "",
+      GOOGLE_CLIENT_ID: "prueba", GOOGLE_CLOUD_PROJECT: "prueba", OWNER_EMAIL: "duena@example.com", ALLOWED_EMAILS: "*", CLOUD_VOICE: "0",
+    },
+  });
+  for (const out of [server.stdout, server.stderr]) out?.on("data", (d) => (log += d));
+  for (let i = 0; ; i++) {
+    if (await fetch(url).then((r) => r.ok, () => false)) break;
+    if (i > 100) throw new Error(`La app no arrancó:\n${log}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  browser = await chromium.launch({ channel: "chromium", args: ["--use-fake-device-for-media-stream", "--mute-audio"] });
+  control = await browser.newBrowserCDPSession();
+});
+after(async () => {
+  await browser?.close();
+  server?.kill();
+  await rm(DATA, { recursive: true, force: true });
+});
+afterEach(async () => {
+  await context?.close();
+  assert.deepEqual(errors, [], "La página tuvo errores");
+});
+
+function session() {
+  const data = Buffer.from(JSON.stringify({ sub: "3", email: EMAIL, name: "Ana", exp: Date.now() + 3_600_000 })).toString("base64url");
+  return `${data}.${createHmac("sha256", SECRET).update(data).digest("base64url")}`;
+}
+
+type Permission = "granted" | "denied" | "prompt";
+async function setMic(page: Page, setting: Permission) {
+  const tab = await context.newCDPSession(page);
+  const { targetInfo } = await tab.send("Target.getTargetInfo");
+  await control.send("Browser.setPermission", { permission: { name: "microphone" }, setting, origin: url, browserContextId: targetInfo.browserContextId });
+}
+
+/** native: false imita un navegador sin el botón <microphone>. */
+async function open({ signedIn = true, mic = "granted" as Permission, native = true } = {}): Promise<Page> {
+  errors = [];
+  context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "es-MX", serviceWorkers: "block" });
+  context.setDefaultTimeout(8000);
+  if (signedIn) await context.addCookies([{ name: "kai_session", value: session(), url, httpOnly: true, sameSite: "Lax" }]);
+  // Nada sale a internet, y la IA no se llama: aquí solo importa la pantalla.
+  await context.route((u) => u.origin !== url && u.protocol.startsWith("http"), (r) => r.abort());
+  await context.route("**/api/chat", (r) => r.fulfill({ status: 503, json: { error: "IA apagada en la prueba" } }));
+  if (!native) await context.addInitScript(() => { delete (window as unknown as Record<string, unknown>).HTMLMicrophoneElement; });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await setMic(page, mic);
+  await page.goto(url);
+  if (signedIn) await page.getByRole("button", { name: "Platicar con Kai" }).waitFor();
+  return page;
+}
+
+const micTitle = (page: Page) => page.getByRole("heading", { name: "Kai necesita tu micrófono" });
+const openSettings = async (page: Page) => {
+  await page.getByRole("button", { name: "Cuenta de Ana" }).click();
+  await page.getByRole("button", { name: "Perfil y ajustes" }).click();
+  return page.getByRole("dialog").getByRole("button", { name: "Cerrar sesión" });
+};
+const hasSession = async () => (await context.cookies()).some((c) => c.name === "kai_session");
+
+test("sin sesión solo se ve la entrada", async () => {
+  const page = await open({ signedIn: false });
+  await page.getByRole("heading", { name: "¡Hola! Soy Kai" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Platicar con Kai" }).count(), 0);
+});
+
+test("cerrar sesión desde los ajustes saca de la cuenta, también al recargar", async () => {
+  const page = await open();
+  const exit = await openSettings(page);
+  await page.getByText(`Entraste como ${EMAIL}`).waitFor();
+  assert.ok(await hasSession());
+  await exit.click();
+  await page.getByRole("heading", { name: "¡Hola! Soy Kai" }).waitFor();
+  assert.equal(await hasSession(), false);
+  await page.reload();
+  await page.getByRole("heading", { name: "¡Hola! Soy Kai" }).waitFor();
+});
+
+test("si no hay red al cerrar sesión, lo dice y no finge que salió", async () => {
+  const page = await open();
+  const exit = await openSettings(page);
+  await page.route("**/api/session", (r) => r.abort());
+  const dialog = page.waitForEvent("dialog");
+  const click = exit.click();
+  const shown = await dialog;
+  assert.match(shown.message(), /No se pudo cerrar la sesión/);
+  await shown.accept();
+  await click;
+  assert.ok(await hasSession());
+});
+
+test("con permiso no se pide el micrófono, y al tocar a Kai escucha", async () => {
+  const page = await open();
+  await page.getByRole("button", { name: "Platicar con Kai" }).click();
+  await page.getByText("IA apagada en la prueba").waitFor();
+  assert.equal(await micTitle(page).count(), 0);
+  await page.locator("button.orb").click();
+  await page.locator('button.orb[data-status="listening"]').waitFor();
+});
+
+test("sin permiso todavía, el inicio lo pide; al darlo, el aviso se quita", async () => {
+  const page = await open({ mic: "prompt" });
+  await micTitle(page).waitFor();
+  await page.locator("microphone").waitFor();
+  await setMic(page, "granted");
+  await micTitle(page).waitFor({ state: "detached" });
+});
+
+test("bloqueado a media plática: sale el botón del navegador, solo de micrófono, y al permitirlo se sigue", async () => {
+  const page = await open({ mic: "denied" });
+  await page.getByRole("button", { name: "Platicar con Kai" }).click();
+  await page.getByText("IA apagada en la prueba").waitFor();
+  await page.locator("button.orb").click();
+  await micTitle(page).waitFor();
+  await page.locator("microphone").waitFor();
+  assert.equal(await page.locator("usermedia, camera").count(), 0, "Kai no debe pedir la cámara");
+  await setMic(page, "granted");
+  await page.getByText("Listo, ya puedo escucharte").waitFor();
+  await page.locator("button.orb").click();
+  await page.locator('button.orb[data-status="listening"]').waitFor();
+});
+
+test("bloqueado en un navegador sin ese botón: explica cómo permitirlo y deja reintentar", async () => {
+  const page = await open({ mic: "denied", native: false });
+  await page.getByText("Toca el ícono junto a la dirección de la página").waitFor();
+  assert.equal(await page.locator("microphone").count(), 0);
+  await page.getByRole("button", { name: "Intentar de nuevo" }).click();
+  await micTitle(page).waitFor(); // Sigue bloqueado: la ayuda no desaparece.
+  await setMic(page, "granted");
+  await micTitle(page).waitFor({ state: "detached" });
+});
