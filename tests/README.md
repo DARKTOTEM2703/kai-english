@@ -15,7 +15,7 @@ Ninguna usa credenciales, llama a Google ni gasta. GitHub Actions las corre toda
 | `correcciones.test.ts` | Que cada corrección cite lo que se dijo, qué recuerda Kai y qué pasa si la IA falla |
 | `cuentas.test.ts` | Memoria aislada por persona y topes de gasto |
 | `firestore.test.ts` | Lectura de todas las cuentas cuando hay varias páginas |
-| `navegador/pantalla.test.ts` | Entrada, cierre de sesión y permiso del micrófono: pendiente, dado, bloqueado y en navegadores sin el botón nativo |
+| `navegador/pantalla.test.ts` | Entrada, cierre de sesión y permiso del micrófono: pendiente, dado, bloqueado y en navegadores sin el botón nativo. Que se apague al salir de Kai |
 | `imagen.sh` | Compilación, arranque, páginas públicas y rutas que piden sesión |
 
 `kai.ts` es el banco de pruebas: corre la ruta real `/api/chat` e intercepta la red para que la IA responda con un guion. Una llamada de más, una de menos o cualquier otra salida a internet hace fallar la prueba.

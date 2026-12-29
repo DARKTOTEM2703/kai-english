@@ -93,6 +93,40 @@ async function open({ signedIn = true, mic = "granted" as Permission, native = t
   return page;
 }
 
+/** Imita cambiar de pestaña o de app: sin pantalla, Chromium nunca oculta la página. */
+const setHidden = (page: Page, hidden: boolean) =>
+  page.evaluate((hidden) => {
+    Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+    Object.defineProperty(document, "visibilityState", { value: hidden ? "hidden" : "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+/** Guarda cada micrófono que abre la página, para saber si de verdad se apagó. */
+const watchMic = (page: Page) =>
+  page.evaluate(() => {
+    const mics: MediaStreamTrack[] = [];
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const stream = await real(c);
+      mics.push(...stream.getTracks());
+      return stream;
+    };
+    Object.assign(window, { mics });
+  });
+const micsOn = (page: Page) =>
+  page.evaluate(() => (window as unknown as { mics: MediaStreamTrack[] }).mics.filter((t) => t.readyState === "live").length);
+/** "Te escucho" aparece un instante antes de que el micrófono termine de abrir. */
+const micOpens = (page: Page) =>
+  page.waitForFunction(() => (window as unknown as { mics: MediaStreamTrack[] }).mics.filter((t) => t.readyState === "live").length === 1);
+const wav = (seconds: number) => {
+  const size = 16000 * seconds;
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + size, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(8000, 24); head.writeUInt32LE(16000, 28);
+  head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(size, 40);
+  return Buffer.concat([head, Buffer.alloc(size)]);
+};
+const orbIs = (page: Page, status: string) => page.locator(`button.orb[data-status="${status}"]`).waitFor();
+
 const micTitle = (page: Page) => page.getByRole("heading", { name: "Kai necesita tu micrófono" });
 const openSettings = async (page: Page) => {
   await page.getByRole("button", { name: "Cuenta de Ana" }).click();
@@ -171,4 +205,51 @@ test("bloqueado en un navegador sin ese botón: explica cómo permitirlo y deja 
   await micTitle(page).waitFor(); // Sigue bloqueado: la ayuda no desaparece.
   await setMic(page, "granted");
   await micTitle(page).waitFor({ state: "detached" });
+});
+
+test("al salir de Kai mientras escucha, apaga el micrófono y no manda lo grabado", async () => {
+  const page = await open();
+  let sent = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/api/chat")) sent++; });
+  await watchMic(page);
+  await page.getByRole("button", { name: "Platicar con Kai" }).click();
+  await page.getByText("IA apagada en la prueba").waitFor();
+  await page.locator("button.orb").click();
+  await orbIs(page, "listening");
+  await page.waitForTimeout(1200); // El micrófono simulado suena: sí hay algo que se podría mandar.
+  await micOpens(page);
+  await setHidden(page, true);
+  await page.getByText("Apagué el micrófono porque saliste de Kai").waitFor();
+  assert.equal(await micsOn(page), 0);
+  await page.waitForTimeout(2500); // Más que la pausa que da por terminado un turno.
+  assert.equal(sent, 1, "solo la petición con que empezó la plática");
+  await setHidden(page, false);
+  await orbIs(page, "idle");
+  await page.locator("button.orb").click();
+  await orbIs(page, "listening");
+  await micOpens(page);
+});
+
+test("si sales mientras Kai habla, no se pone a escuchar solo; si te quedas, sí", async () => {
+  const page = await open();
+  await context.unroute("**/api/chat");
+  await context.route("**/api/voice", (r) => r.fulfill({ contentType: "audio/wav", body: wav(1) }));
+  await context.route("**/api/chat", async (r) => {
+    const state = await (await context.request.get(`${url}/api/state`)).json();
+    state.cloudVoice = true;
+    state.turns = [{ role: "assistant", text: "Hi! How are you?" }];
+    await r.fulfill({ json: { state, score: null, issues: [], passed: false, lessonDone: false, xp: 0, goalMet: false, exam: null, ready: null } });
+  });
+  await watchMic(page);
+  await page.getByRole("button", { name: "Platicar con Kai" }).click();
+  await orbIs(page, "speaking");
+  await setHidden(page, true);
+  await page.getByText("Apagué el micrófono porque saliste de Kai").waitFor();
+  await orbIs(page, "idle");
+  assert.equal(await micsOn(page), 0);
+  await setHidden(page, false);
+  await page.getByRole("button", { name: "Repetir", exact: true }).click();
+  await orbIs(page, "speaking");
+  await orbIs(page, "listening");
+  await micOpens(page);
 });
