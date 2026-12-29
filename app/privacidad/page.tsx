@@ -42,7 +42,7 @@ export default async function Privacy() {
         <p>Si te agregaron a un equipo, sus integrantes ven tu nombre, puntos y racha.</p>
       </Block>
       <Block title="Cookies">
-        <p>Usamos una cookie para mantener tu sesión abierta hasta 30 días. El botón de Google puede usar las suyas.</p>
+        <p>Usamos una cookie para mantener tu sesión abierta hasta 7 días. Puedes cerrarla antes en Perfil y ajustes. El botón de Google puede usar las suyas.</p>
       </Block>
       <Block title="Cómo borrar tus datos">
         <p>En Perfil y ajustes, “Borrar memoria” elimina tus pláticas, lo que Kai recuerda y tu progreso. Se conservan tu cuenta, apodo, nivel, meta, avisos y registro de uso.</p>

@@ -148,3 +148,14 @@ test("las cuentas de voz de meses pasados se limpian y los totales se quedan", a
   await store.reserveVoice(user(ana), 40);
   assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { "2020-01": 500, [month]: 40, [`${month}/${keyOf(ana)}`]: 40 });
 });
+
+test("la sesión dura 7 días: no valen las vencidas ni las de cuando duraban 30", async () => {
+  const day = 86_400_000;
+  const status = async (exp: number) => {
+    const data = Buffer.from(JSON.stringify({ ...ana, name: null, exp })).toString("base64url");
+    return (await state.GET(call(`${data}.${sign(data)}`))).status;
+  };
+  assert.equal(await status(Date.now() + 6 * day), 200);
+  assert.equal(await status(Date.now() - 1000), 401);
+  assert.equal(await status(Date.now() + 20 * day), 401);
+});

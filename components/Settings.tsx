@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { GOALS, MALE_VOICES, VOICES, type AppState } from "@/lib/tutor";
+import { logout } from "@/lib/logout";
 import Phone from "./Phone";
 import Profile from "./Profile";
 import { primeVoice, saveKai, savedKai, savedSpeed, savedVoice, saveSpeed, saveVoice, speak, SPEEDS, voicesFor } from "@/lib/voice";
@@ -116,6 +117,14 @@ export default function Settings({ app, onGoal, onState, onForget }: { app: AppS
           </button>
           <p className="mt-4"><a href="/privacidad" className="font-bold underline">Aviso de privacidad</a></p>
         </div>
+        {app.email && (
+          <div className="flex flex-col gap-2 border-t-2 border-line pt-5">
+            <button type="button" className="min-h-11 rounded-full border-2 border-line px-4 font-bold hover:bg-sun" onClick={() => void logout()}>
+              Cerrar sesión
+            </button>
+            <p className="text-center text-sm break-words text-muted">Entraste como {app.email}. Si el equipo no es tuyo, cierra tu sesión al terminar.</p>
+          </div>
+        )}
       </div>
     </dialog>
   );

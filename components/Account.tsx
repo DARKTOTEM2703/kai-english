@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { logout } from "@/lib/logout";
 import type { AppState } from "@/lib/tutor";
 
 const item = "flex min-h-11 w-full items-center rounded-xl px-3 text-left font-bold hover:bg-kai-soft";
@@ -26,7 +27,7 @@ export default function Account({ app }: { app: AppState }) {
         <button type="button" className={item} onClick={openSettings}>Perfil y ajustes</button>
         {app.admin && <a href="/admin" className={item}>Panel de administración</a>}
         {app.email && (
-          <button type="button" className={item} onClick={() => void fetch("/api/session", { method: "DELETE" }).then(() => location.reload())}>
+          <button type="button" className={item} onClick={() => void logout()}>
             Cerrar sesión
           </button>
         )}
