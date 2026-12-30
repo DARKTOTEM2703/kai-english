@@ -64,7 +64,8 @@ Antes de cada turno se revisan los topes. Al llegar a uno, Kai avisa y deja de l
 
 - La cuenta dueña tiene su propia cuota: los invitados no se la pueden acabar.
 - Al agotarse la voz HD, Kai sigue con la voz del navegador.
-- Un turno que ya empezó se termina, así que un tope puede rebasarse por el costo de ese turno.
+- No hay un contador único para todo: el máximo mensual de IA es el tope de invitados más el de la cuenta dueña.
+- Un turno que ya empezó se termina. Un tope por cuenta puede rebasarse por el costo de ese turno; el de invitados, por el de los turnos que corren al mismo tiempo.
 - La tabla no incluye el hospedaje.
 
 ## Privacidad y datos por persona

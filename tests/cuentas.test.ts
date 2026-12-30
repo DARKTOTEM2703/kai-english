@@ -29,6 +29,7 @@ const state = await import("../app/api/state/route");
 const chat = await import("../app/api/chat/route");
 const team = await import("../app/api/team/route");
 const admin = await import("../app/api/admin/route");
+const push = await import("../app/api/push/route");
 const store = await import("../lib/store");
 const clips = await import("../lib/voice-cache");
 
@@ -158,4 +159,10 @@ test("la sesión dura 7 días: no valen las vencidas ni las de cuando duraban 30
   assert.equal(await status(Date.now() + 6 * day), 200);
   assert.equal(await status(Date.now() - 1000), 401);
   assert.equal(await status(Date.now() + 20 * day), 401);
+});
+
+test("el alta de avisos tiene límite por minuto", async () => {
+  const tries = [];
+  for (let i = 0; i < 6; i++) tries.push((await push.POST(call(session(beto), "POST", {}))).status);
+  assert.deepEqual(tries, [400, 400, 400, 400, 400, 429]);
 });

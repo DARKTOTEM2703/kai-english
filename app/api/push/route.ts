@@ -1,6 +1,7 @@
 import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
 import { exclusive } from "@/lib/db";
 import { notify, readSubscription, vapid } from "@/lib/push";
+import { tooFast } from "@/lib/rate";
 import { load, publicState, save } from "@/lib/store";
 import { currentUser, unauthorized } from "@/lib/user";
 
@@ -12,6 +13,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const user = await currentUser(req);
   if (!user) return unauthorized();
+  // Cada alta manda una notificación real: se limita para que no se use como megáfono.
+  if (tooFast(`push:${user.key}`, 5)) return Response.json({ error: "Vas muy rápido. Espera un minuto." }, { status: 429 });
   const raw = await readLimited(req, SMALL);
   if (!raw) return tooLarge();
   const sub = readSubscription(parseJson(raw));
