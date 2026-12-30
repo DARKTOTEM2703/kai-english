@@ -14,6 +14,7 @@ Ninguna usa credenciales, llama a Google ni gasta. GitHub Actions las corre toda
 | `examen.test.ts` | Retos, regla de cuatro de cinco, espera de un día y respuestas que no cuentan |
 | `correcciones.test.ts` | Que cada corrección cite lo que se dijo, qué recuerda Kai y qué pasa si la IA falla |
 | `cuentas.test.ts` | Memoria aislada por persona y topes de gasto |
+| `concurrencia.test.ts` | Turnos simultáneos sin pérdidas, tope de invitados con varias cuentas a la vez y que la nube no guarde en disco |
 | `firestore.test.ts` | Lectura de todas las cuentas cuando hay varias páginas |
 | `navegador/pantalla.test.ts` | Entrada, cierre de sesión y permiso del micrófono: pendiente, dado, bloqueado y en navegadores sin el botón nativo. Que se apague al salir de Kai |
 | `imagen.sh` | Compilación, arranque, páginas públicas y rutas que piden sesión |

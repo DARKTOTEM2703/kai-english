@@ -129,8 +129,23 @@ export function spending(m: Memory) {
 const guestSpend = () => readDoc<Record<string, number>>("shared", "guests-spend", {});
 
 // Quien entra por acceso abierto llega hasta dos tercios del total; el resto queda para los invitados de la lista.
-export const guestsOver = async (u: User) =>
-  !u.owner && ((await guestSpend())[month()] ?? 0) >= limit("GUESTS_MONTHLY_LIMIT_USD", 1) * (isOpen(u.email) ? 2 / 3 : 1);
+export const guestsOver = async (u: User, held = 0) =>
+  !u.owner && ((await guestSpend())[month()] ?? 0) + held >= limit("GUESTS_MONTHLY_LIMIT_USD", 1) * (isOpen(u.email) ? 2 / 3 : 1);
+
+/** Estimado apartado por los turnos de invitados que siguen en curso. */
+let inFlight = 0;
+
+/**
+ * Revisa el tope y aparta un turno en un solo paso: sin esto, varias cuentas a la vez pasarían todas antes del primer cobro.
+ * null si ya no alcanza; si alcanza, la función que libera lo apartado al terminar el turno.
+ */
+export const holdGuest = (u: User): Promise<(() => void) | null> =>
+  exclusive("guests", async () => {
+    if (await guestsOver(u, inFlight)) return null;
+    if (u.owner) return () => {};
+    inFlight += TURN_GUESS;
+    return () => void (inFlight -= TURN_GUESS);
+  });
 
 /**
  * Registra un cobro en la cuenta y, si es de invitado, en el total de invitados.

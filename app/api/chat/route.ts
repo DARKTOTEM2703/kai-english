@@ -4,7 +4,7 @@ import { compare, unsure, type Verdict } from "@/lib/phonetics";
 import { parseJson, readLimited, SMALL, tooLarge } from "@/lib/body";
 import { exclusive } from "@/lib/db";
 import { tooFast } from "@/lib/rate";
-import { addXp, charge, dueCards, load, guestsOver, inDays, publicState, save, schedule, spending, today, type Memory } from "@/lib/store";
+import { addXp, charge, dueCards, load, holdGuest, inDays, publicState, save, schedule, spending, today, type Memory } from "@/lib/store";
 import { said } from "@/lib/quote";
 import { EXAM, newExam, road, setLevel, taskOf } from "@/lib/levels";
 import { currentUser, unauthorized } from "@/lib/user";
@@ -111,13 +111,15 @@ export async function POST(req: Request) {
   if (!process.env.GOOGLE_CLOUD_PROJECT) return fail("Falta GOOGLE_CLOUD_PROJECT en .env.local.", 500);
   if (!hasPrice()) return fail(`No tengo el precio de ${model()}; agrégalo en lib/gemini.ts.`, 500);
 
+  let release: (() => void) | null = null;
   return exclusive(user.key, async () => {
     const m = await load(user);
     const before = structuredClone(m);
     const s = spending(m);
     if (s.dayUsd >= s.dayLimit) return fail("Llegaste al límite de hoy. Mañana seguimos; descansa la voz.", 429);
     if (s.monthUsd >= s.monthLimit) return fail("Llegaste al límite de gasto de este mes.", 429);
-    if (await guestsOver(user)) return fail("Este mes ya se usó todo el tiempo disponible para invitados. Kai vuelve el día 1.", 429);
+    release = await holdGuest(user);
+    if (!release) return fail("Este mes ya se usó todo el tiempo disponible para invitados. Kai vuelve el día 1.", 429);
 
     let verdict: Verdict | null = null;
     let passed = false;
@@ -330,5 +332,5 @@ export async function POST(req: Request) {
     if (lessonDone) m.lessonLevels[lesson] = m.level;
     if (lessonDone && !m.lessonsDone.includes(lesson)) m.lessonsDone.push(lesson);
     return respond(lessonDone);
-  });
+  }).finally(() => release?.());
 }
