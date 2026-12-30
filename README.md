@@ -90,6 +90,23 @@ Next.js 16, React 19 y TypeScript, sobre Cloud Run y Firestore.
 
 El contenido está separado del motor. Los temas y lecciones se cambian en [`lib/tutor.ts`](lib/tutor.ts), los retos de examen en [`lib/levels.ts`](lib/levels.ts) y los sonidos que se vigilan en [`lib/phonetics.ts`](lib/phonetics.ts).
 
+## Estado
+
+| Área | Estado |
+|---|---|
+| Conversación, correcciones, pronunciación, niveles, repaso, topes | Implementado; probado con la IA simulada |
+| Despliegue en Cloud Run | Desplegado (la URL respondía el 30-dic-2026) |
+| Calidad de la IA con voces reales, iPhone/Android físicos, notificaciones | No verificado; ver [`tests/README.md`](tests/README.md) |
+
+**Pruebas (30-dic-2026):** tipos y compilación correctos, 73/73 de funciones y rutas y 9/9 en Chromium, con la IA simulada. No se ejecutaron `tests/imagen.sh` ni `deploy.sh`.
+
+## Seguridad y decisiones técnicas
+
+- **La IA propone, el código decide:** la calificación y la validez de cada corrección no dependen del modelo.
+- **Sesión firmada y memoria aislada por persona;** los topes de gasto se revisan antes de llamar a la IA.
+- **Límite de tamaño y de frecuencia** en las peticiones ([`lib/body.ts`](lib/body.ts), [`lib/rate.ts`](lib/rate.ts)).
+- **CI con permisos de solo lectura** y acciones fijadas por hash.
+
 ## Correrla en tu equipo
 
 Necesitas Node 24 y un proyecto de Google Cloud con Vertex AI habilitado.
@@ -116,8 +133,16 @@ cp .env.deploy.example .env.deploy   # proyecto, cuenta dueña y cliente OAuth
 - **`GUESTS`** es la lista de correos que pueden entrar y que forman el equipo. Si la omites, se conserva la actual.
 - **`OPEN=1`** deja entrar a cualquier cuenta de Google y **`OPEN=0`** vuelve a cerrar. Con acceso abierto hace falta `CONTACT`, el correo público del aviso de privacidad.
 
+## Uso de IA
+
+El producto usa modelos de Google para audio y conversación, y se desarrolló con agentes de programación: 23 de los 29 commits previos a esta documentación llevan marca de coautoría.
+
 ## Límites conocidos
 
 - Corre en una sola instancia, porque los turnos y los topes se ordenan en memoria. Para crecer hay que pasarlos a transacciones de Firestore.
 - Los recordatorios leen todas las cuentas cada hora, 15 veces al día. Con miles de cuentas conviene consultar solo las que tocan a esa hora.
 - El gasto es una estimación: si Google cambia sus precios, hay que actualizarlos en el código.
+
+## English summary
+
+A voice-based English tutor for Spanish speakers: corrections must quote what the learner actually said, pronunciation is scored by code from a blind phonetic transcription, and every account has a spending cap. Next.js, Firestore, Vertex AI, Cloud Run. Tests use a simulated model.
