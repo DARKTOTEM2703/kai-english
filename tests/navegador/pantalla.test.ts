@@ -127,6 +127,18 @@ const wav = (seconds: number) => {
 };
 const orbIs = (page: Page, status: string) => page.locator(`button.orb[data-status="${status}"]`).waitFor();
 
+/** Plática que sí arranca, sin voz de Kai ni escucha automática: la prueba decide cuándo tocarlo. */
+async function started(page: Page) {
+  await context.unroute("**/api/chat");
+  await context.route("**/api/chat", async (r) => {
+    const state = await (await context.request.get(`${url}/api/state`)).json();
+    await r.fulfill({ json: { state, score: null, issues: [], passed: false, lessonDone: true, xp: 0, goalMet: false, exam: null, ready: null } });
+  });
+  const reply = page.waitForResponse("**/api/chat");
+  await page.getByRole("button", { name: "Platicar con Kai" }).click();
+  await reply;
+  await orbIs(page, "idle");
+}
 const micTitle = (page: Page) => page.getByRole("heading", { name: "Kai necesita tu micrófono" });
 const openSettings = async (page: Page) => {
   await page.getByRole("button", { name: "Cuenta de Ana" }).click();
@@ -168,8 +180,7 @@ test("si no hay red al cerrar sesión, lo dice y no finge que salió", async () 
 
 test("con permiso no se pide el micrófono, y al tocar a Kai escucha", async () => {
   const page = await open();
-  await page.getByRole("button", { name: "Platicar con Kai" }).click();
-  await page.getByText("IA apagada en la prueba").waitFor();
+  await started(page);
   assert.equal(await micTitle(page).count(), 0);
   await page.locator("button.orb").click();
   await page.locator('button.orb[data-status="listening"]').waitFor();
@@ -185,8 +196,7 @@ test("sin permiso todavía, el inicio lo pide; al darlo, el aviso se quita", asy
 
 test("bloqueado a media plática: sale el botón del navegador, solo de micrófono, y al permitirlo se sigue", async () => {
   const page = await open({ mic: "denied" });
-  await page.getByRole("button", { name: "Platicar con Kai" }).click();
-  await page.getByText("IA apagada en la prueba").waitFor();
+  await started(page);
   await page.locator("button.orb").click();
   await micTitle(page).waitFor();
   await page.locator("microphone").waitFor();
@@ -212,8 +222,7 @@ test("al salir de Kai mientras escucha, apaga el micrófono y no manda lo grabad
   let sent = 0;
   page.on("request", (r) => { if (r.url().endsWith("/api/chat")) sent++; });
   await watchMic(page);
-  await page.getByRole("button", { name: "Platicar con Kai" }).click();
-  await page.getByText("IA apagada en la prueba").waitFor();
+  await started(page);
   await page.locator("button.orb").click();
   await orbIs(page, "listening");
   await page.waitForTimeout(1200); // El micrófono simulado suena: sí hay algo que se podría mandar.
@@ -252,4 +261,64 @@ test("si sales mientras Kai habla, no se pone a escuchar solo; si te quedas, sí
   await orbIs(page, "speaking");
   await orbIs(page, "listening");
   await micOpens(page);
+});
+
+test("si la plática no arranca, no se manda nada a la anterior y tocar a Kai la reintenta", async () => {
+  const page = await open();
+  const sent: { type: string }[] = [];
+  page.on("request", (r) => { if (r.url().endsWith("/api/chat")) sent.push(r.postDataJSON()); });
+  await page.getByRole("button", { name: "Programación" }).click();
+  await page.getByText("IA apagada en la prueba").waitFor();
+  assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "Programación");
+  await page.locator("summary").click();
+  assert.equal(await page.getByLabel("Escríbele a Kai").isVisible(), false);
+  await page.locator("button.orb").click();
+  await page.getByText("IA apagada en la prueba").waitFor();
+  assert.deepEqual(sent.map((b) => b.type), ["start", "start"]);
+});
+
+test("lo escrito no se pierde si no llega", async () => {
+  const page = await open();
+  await context.unroute("**/api/chat");
+  await context.route("**/api/chat", async (r) => {
+    if (r.request().postDataJSON().type !== "start") return r.abort();
+    const state = await (await context.request.get(`${url}/api/state`)).json();
+    await r.fulfill({ json: { state, score: null, issues: [], passed: false, lessonDone: false, xp: 0, goalMet: false, exam: null, ready: null } });
+  });
+  await page.getByRole("button", { name: "Platicar con Kai" }).click();
+  await page.locator("summary").click();
+  const box = page.getByLabel("Escríbele a Kai");
+  await box.fill("I fixed a bug today");
+  await page.getByRole("button", { name: "Enviar" }).click();
+  await page.getByText("Se perdió la conexión").waitFor();
+  assert.equal(await box.inputValue(), "I fixed a bug today");
+});
+
+test("sin red, el nivel no se queda cambiado y borrar la memoria avisa que no se pudo", async () => {
+  const page = await open();
+  const seen: string[] = [];
+  page.on("dialog", (d) => { seen.push(d.message()); void d.accept(); });
+  await page.route("**/api/state", (r) => r.abort());
+  const level = page.getByLabel("Tu nivel de inglés");
+  await level.selectOption("C1");
+  await page.waitForFunction(() => document.querySelector<HTMLSelectElement>("header select")?.value === "B1");
+  await openSettings(page);
+  await page.getByRole("button", { name: "Borrar memoria" }).click();
+  await page.waitForTimeout(500);
+  assert.match(seen[0], /No se pudo guardar/);
+  assert.match(seen.at(-1)!, /No se pudo borrar la memoria/);
+});
+
+test("en la lista del equipo, lo propio coincide con la meta recién cambiada", async () => {
+  const page = await open();
+  await context.route("**/api/team", (r) => r.fulfill({ json: [
+    { name: "Ana", me: true, xp: 0, goal: 30, streak: 0 },
+    { name: "Beto", me: false, xp: 0, goal: 30, streak: 0 },
+  ] }));
+  await page.reload();
+  const list = page.getByRole("list", { name: "Su equipo hoy" });
+  await list.getByText("0 de 30").first().waitFor();
+  await openSettings(page);
+  await page.getByLabel("Meta diaria").selectOption("15");
+  await list.getByText("0 de 15").waitFor({ state: "attached" });
 });
