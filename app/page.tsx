@@ -36,6 +36,8 @@ export default function Page() {
   const [clip, setClip] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  // Plática que aún no arranca: mientras tanto nada debe caer en la anterior.
+  const [pending, setPending] = useState<Session | null>(null);
 
   // Los eventos de audio llegan fuera del render: el estado vigente vive en refs.
   const statusRef = useRef<Status>("idle");
@@ -62,6 +64,7 @@ export default function Page() {
     setApp(state);
   }
 
+  /** false si no se pudo leer o guardar. */
   async function refresh(init?: RequestInit) {
     try {
       const res = await fetch("/api/state", init);
@@ -71,7 +74,8 @@ export default function Page() {
       const state = (await res.json()) as AppState;
       take(state);
     } catch {
-      setNotice("No pude abrir la memoria de Kai. Revisa tu conexión y recarga la página.");
+      if (!init) setNotice("No pude abrir la memoria de Kai. Revisa tu conexión y recarga la página.");
+      return false;
     }
   }
 
@@ -111,6 +115,7 @@ export default function Page() {
       if (!res.ok) throw new Error(data.error);
       const { state, ...rest } = data as Reply;
       take(state);
+      setPending(null);
       setLast(rest);
       say(linesOf(state), state.level, !rest.lessonDone);
     } catch (err) {
@@ -118,6 +123,7 @@ export default function Page() {
       setStatus("idle");
       // TypeError: se cayó la red o la sesión de Google expiró y el login no puede abrirse aquí.
       setNotice(err instanceof TypeError ? "Se perdió la conexión. Intenta de nuevo." : (err instanceof Error && err.message) || "Algo falló. Intenta de nuevo.");
+      return false;
     }
   }
 
@@ -181,6 +187,7 @@ export default function Page() {
   function down() {
     if (statusRef.current === "listening") return void finish();
     if (statusRef.current === "thinking") return;
+    if (pending) return start(pending); // No arrancó: tocar a Kai lo vuelve a intentar.
     primeVoice();
     downAt.current = Date.now();
     void listen(false);
@@ -201,16 +208,24 @@ export default function Page() {
     setLast(null);
     setClip(null);
     setActive(true);
+    setPending(session);
     // El permiso se pide aquí, dentro del toque; si falla, listen() explica qué hacer.
     void (mic.current ??= new Mic()).open().catch(() => {});
     void send({ type: "start", session });
   }
 
-  function patch(change: { level?: Level; goal?: number }) {
+  async function patch(change: { level?: Level; goal?: number }) {
+    const before = app && { level: change.level && app.level, goal: change.goal && app.goal };
     setApp((a) => a && { ...a, ...change });
-    void refresh({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+    if (await refresh({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) }) !== false) return;
+    // Sin guardar no se deja en pantalla como si hubiera quedado. alert: se ve también sobre los ajustes.
+    setApp((a) => a && { ...a, level: before?.level ?? a.level, goal: before?.goal ?? a.goal });
+    alert("No se pudo guardar el cambio. Revisa tu conexión e intenta de nuevo.");
   }
-  const changeLevel = (level: Level) => patch({ level });
+  async function forget() {
+    if (await refresh({ method: "DELETE" }) === false) alert("No se pudo borrar la memoria. Revisa tu conexión e intenta de nuevo.");
+  }
+  const changeLevel = (level: Level) => void patch({ level });
 
   function leave() {
     run.current++;
@@ -220,6 +235,7 @@ export default function Page() {
     setStatus("idle");
     setNotice(null);
     setBlocked(false);
+    setPending(null);
     setActive(false);
     void refresh();
   }
@@ -292,7 +308,8 @@ export default function Page() {
     return <main className="grid min-h-dvh place-items-center p-6 text-center text-muted">{notice ?? "Despertando a Kai…"}</main>;
   }
 
-  const { practice, session } = app;
+  const { practice } = app;
+  const session = pending ?? app.session;
   const kai = last ? app.turns.findLast((t) => t.role === "assistant") : undefined;
   const beforeKai = app.turns.at(-2);
   const heard = last && beforeKai?.role === "user" ? beforeKai.text : null;
@@ -330,7 +347,7 @@ export default function Page() {
           <>
             <MicAccess />
             <Home app={app} onStart={start} onLevel={changeLevel} onState={take} />
-            <Settings app={app} onGoal={(goal) => patch({ goal })} onState={take} onForget={() => void refresh({ method: "DELETE" })} />
+            <Settings app={app} onGoal={(goal) => void patch({ goal })} onState={take} onForget={() => void forget()} />
           </>
         )}
 
@@ -463,7 +480,7 @@ export default function Page() {
               </div>
               <details className="text-center text-sm">
                 <summary className="py-2 font-bold text-muted">{session?.kind === "exam" ? "Ver la plática" : "Escribir o ver la plática"}</summary>
-                <form hidden={session?.kind === "exam"} className="flex gap-2 py-2" onSubmit={(e) => {
+                <form hidden={session?.kind === "exam" || pending !== null} className="flex gap-2 py-2" onSubmit={(e) => {
                   e.preventDefault();
                   const input = e.currentTarget.elements.namedItem("text") as HTMLInputElement;
                   const text = input.value.trim();
@@ -471,7 +488,8 @@ export default function Page() {
                   mic.current?.cancel();
                   stopVoice();
                   input.value = "";
-                  void send({ type: "text", text });
+                  // Si no llegó, lo escrito regresa a la caja para no tener que teclearlo otra vez.
+                  void send({ type: "text", text }).then((ok) => { if (ok === false && !input.value) input.value = text; });
                 }}>
                   <input name="text" aria-label="Escríbele a Kai" placeholder="Escríbele a Kai" autoComplete="off" maxLength={500}
                     className="min-h-11 min-w-0 flex-1 rounded-full border border-muted bg-card px-4 text-base" />

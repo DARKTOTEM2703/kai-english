@@ -57,7 +57,8 @@ export default function Habit({ app }: { app: AppState }) {
 
       {team.length > 1 && (
         <ul className="mt-5 flex flex-col gap-2 border-t-2 border-line pt-4" aria-label="Su equipo hoy">
-          {team.map((t, i) => (
+          {/* Lo propio sale del estado vigente, igual que el anillo: la lista del equipo se pide solo al entrar. */}
+          {team.map((t) => (t.me ? { ...t, xp: app.xp, goal: app.goal } : t)).map((t, i) => (
             <li key={i} className="flex items-center gap-3 font-bold">
               <span className="flex-1 truncate">{t.me ? "Tú" : t.name}</span>
               <span className="flex items-center gap-1 text-sm text-muted"><Icon name="streak" size={16} fill /> {t.streak} {t.streak === 1 ? "día" : "días"}</span>
