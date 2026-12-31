@@ -20,13 +20,31 @@ type Input =
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
+/** Solo el formato que genera la grabadora: con otra frecuencia, el mismo tamaño duraría mucho más y costaría más. */
+function ownWav(buf: Buffer) {
+  const text = (from: number, to: number) => buf.toString("latin1", from, to);
+  return (
+    buf.length > 44 &&
+    text(0, 4) === "RIFF" &&
+    text(8, 16) === "WAVEfmt " &&
+    text(36, 40) === "data" &&
+    buf.readUInt32LE(16) === 16 && // tamaño del bloque fmt
+    buf.readUInt16LE(20) === 1 && // PCM
+    buf.readUInt16LE(22) === 1 && // mono
+    buf.readUInt32LE(24) === 16000 &&
+    buf.readUInt32LE(28) === 32000 && // bytes por segundo
+    buf.readUInt16LE(32) === 2 &&
+    buf.readUInt16LE(34) === 16
+  );
+}
+
 // Ambos tipos de contenido obligan a preflight CORS: otra web no puede gastar tu cuota.
 async function readInput(req: Request): Promise<Input | "big" | null> {
   const type = req.headers.get("content-type") ?? "";
   if (type.startsWith("audio/wav")) {
     const buf = await readLimited(req, MAX_AUDIO);
     if (!buf) return "big";
-    if (buf.length <= 44 || buf.toString("latin1", 0, 4) !== "RIFF") return null;
+    if (!ownWav(buf)) return null;
     return { type: "audio", data: buf.toString("base64") };
   }
   if (!type.startsWith("application/json")) return null;

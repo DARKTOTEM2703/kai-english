@@ -1,6 +1,8 @@
 name: Pruebas
 
 on:
+  push:
+    branches: [main]
   pull_request:
 
 # Solo lee el código: no recibe secretos ni puede publicar.

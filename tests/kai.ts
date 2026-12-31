@@ -99,7 +99,17 @@ export const grade = (change: object = {}): Answer => ({
 function wav(samples: number, amplitude: number) {
   const buf = Buffer.alloc(44 + samples * 2);
   buf.write("RIFF", 0, "latin1");
-  buf.write("WAVE", 8, "latin1");
+  buf.writeUInt32LE(36 + samples * 2, 4);
+  buf.write("WAVEfmt ", 8, "latin1");
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM, mono, 16 kHz, 16 bits: lo mismo que la grabadora
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(16000, 24);
+  buf.writeUInt32LE(32000, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36, "latin1");
+  buf.writeUInt32LE(samples * 2, 40);
   for (let i = 0; i < samples; i++) buf.writeInt16LE(Math.round(amplitude * Math.sin(i / 8)), 44 + i * 2);
   return buf;
 }

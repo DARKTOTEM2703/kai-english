@@ -144,7 +144,9 @@ test("si la IA falla, la plática queda como estaba", async () => {
 
 test("rechaza lo que no es una entrada válida sin llamar a la IA", async () => {
   const s = await student({ session: topic });
-  for (const bad of [Buffer.from("esto no es audio, aunque sea más largo que un encabezado"), { type: "text", text: "a".repeat(501) }, { type: "text", text: " " }, { type: "start", session: { kind: "topic", id: "nada" } }])
+  const slow = Buffer.from(VOICE);
+  slow.writeUInt32LE(8000, 24); // Otra frecuencia: el mismo tamaño duraría más.
+  for (const bad of [slow, Buffer.from("esto no es audio, aunque sea más largo que un encabezado"), { type: "text", text: "a".repeat(501) }, { type: "text", text: " " }, { type: "start", session: { kind: "topic", id: "nada" } }])
     assert.equal((await s.send(bad)).status, 400);
   assert.equal((await s.send(Buffer.concat([VOICE, Buffer.alloc(1_000_000)]))).status, 413);
 });
