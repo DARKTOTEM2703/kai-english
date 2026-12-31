@@ -137,8 +137,12 @@ test("una cuenta desconocida no puede acabarse la voz de los demás", async () =
   const tries = await Promise.all(Array.from({ length: 10 }, () => store.reserveVoice(user(ana), 30)));
   assert.equal(tries.filter(Boolean).length, 3);
   assert.equal(await store.reserveVoice(user(beto), 30), true);
-  assert.equal(await store.reserveVoice(user(mate), 450), true); // La lista no tiene tope propio, solo el de invitados (600).
-  assert.equal(await store.reserveVoice(user(mate), 60), false);
+  assert.equal(await store.reserveVoice(user(mate), 101), false); // La lista tiene el mismo tope por persona.
+  assert.equal(await store.reserveVoice(user(mate), 100), true);
+  assert.equal(await store.reserveVoice(user(mate), 1), false);
+  // Se llena el cupo de invitados (600): van 220.
+  for (const sub of ["10", "11", "12", "13"]) await store.reserveVoice(user({ sub, email: `${sub}@example.com` }), sub === "13" ? 80 : 100);
+  assert.equal(await store.reserveVoice(user({ sub: "14", email: "14@example.com" }), 1), false);
   assert.equal(await store.reserveVoice(user(owner), 300), true); // Su reserva sigue intacta.
   assert.equal(await store.reserveVoice(user(owner), 100), false);
 });

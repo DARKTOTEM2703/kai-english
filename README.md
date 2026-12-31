@@ -60,7 +60,7 @@ Antes de cada turno se revisan los topes. Al llegar a uno, Kai avisa y deja de l
 | IA por cuenta de acceso abierto, al mes | $0.20 USD |
 | IA de todos los invitados juntos, al mes | $1.00 USD |
 | Voz HD de todas las cuentas, al mes | 900,000 caracteres, dentro de la cuota gratuita |
-| Voz HD por cuenta de acceso abierto, al mes | 60,000 caracteres |
+| Voz HD por cuenta invitada (lista o acceso abierto), al mes | 60,000 caracteres |
 
 - La cuenta dueña tiene su propia cuota: los invitados no se la pueden acabar.
 - Al agotarse la voz HD, Kai sigue con la voz del navegador.

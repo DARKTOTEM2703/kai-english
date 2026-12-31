@@ -208,14 +208,14 @@ const voiceOn = () => process.env.CLOUD_VOICE === "1";
 
 // Los invitados llegan hasta dos tercios; el resto queda para la cuenta dueña.
 const voiceCap = (u: User) => (u.owner ? voiceLimit() : Math.floor((voiceLimit() * 2) / 3));
-/** Cuenta de una persona en el mes; solo se lleva la de quien entra por acceso abierto. */
+/** Cuenta de una persona en el mes; la cuenta dueña no lleva una. */
 const voiceKey = (u: User) => `${month()}/${u.key}`;
 
-/** Lo que le queda a esta persona: del total y, si entró por acceso abierto, de su propio tope, para que nadie deje sin voz a los demás. */
+/** Lo que le queda a esta persona: del total y, si no es la cuenta dueña, de su propio tope, para que nadie deje sin voz a los demás. */
 const voiceLeft = (u: User, used: Record<string, number>) =>
   Math.min(
     voiceCap(u) - (used[month()] ?? 0),
-    isOpen(u.email) ? limit("OPEN_VOICE_MONTHLY_CHARS", 60_000) - (used[voiceKey(u)] ?? 0) : Infinity,
+    u.owner ? Infinity : limit("OPEN_VOICE_MONTHLY_CHARS", 60_000) - (used[voiceKey(u)] ?? 0),
   );
 
 /** Aparta cuota de voz; false si no alcanza. */
@@ -227,7 +227,7 @@ export const reserveVoice = (u: User, chars: number): Promise<boolean> =>
     // Las cuentas por persona de meses pasados ya no sirven: se quitan para que el documento no crezca.
     const next = Object.fromEntries(Object.entries(used).filter(([k]) => !k.includes("/") || k.startsWith(month())));
     next[month()] = (used[month()] ?? 0) + chars;
-    if (isOpen(u.email)) next[voiceKey(u)] = (used[voiceKey(u)] ?? 0) + chars;
+    if (!u.owner) next[voiceKey(u)] = (used[voiceKey(u)] ?? 0) + chars;
     await writeDoc("shared", "voice-usage", next);
     return true;
   });
